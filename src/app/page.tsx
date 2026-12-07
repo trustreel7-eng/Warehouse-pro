@@ -39,7 +39,8 @@ async function extractPdfOrderLines(file:File){
 }
 export default function Home(){
  const [client,setClient]=useState<any>(null),[org,setOrg]=useState<string|null>(null),[orgName,setOrgName]=useState(""),[authMode,setAuthMode]=useState<"login"|"signup">("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
- const [pdfReview,setPdfReview]=useState<{file:File;lines:ReturnType<typeof mapRows>}|null>(null);\n const [tab,setTab]=useState("Dashboard"),[orders,setOrders]=useState<Order[]>([]),[clients,setClients]=useState<Client[]>([]),[products,setProducts]=useState<Product[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [pdfReview,setPdfReview]=useState<{file:File;lines:ReturnType<typeof mapRows>}|null>(null);
+ const [tab,setTab]=useState("Dashboard"),[orders,setOrders]=useState<Order[]>([]),[clients,setClients]=useState<Client[]>([]),[products,setProducts]=useState<Product[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [clientForm,setClientForm]=useState({name:"",email:"",phone:"",notes:""}),[productForm,setProductForm]=useState({name:"",sku:"",barcode:"",isbn:"",description:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});
  const [orderForm,setOrderForm]=useState({order_number:"",client_id:"",notes:"",product_name:"",sku:"",barcode:"",isbn:"",quantity:"1"});
  const [selectedOrder,setSelectedOrder]=useState(""),[scanCode,setScanCode]=useState(""),[scanMsg,setScanMsg]=useState(""),[scanBusy,setScanBusy]=useState(false),[boxes,setBoxes]=useState<Row[]>([]),[boxForm,setBoxForm]=useState({box_number:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""}),[alloc,setAlloc]=useState<Record<string,string>>({});
