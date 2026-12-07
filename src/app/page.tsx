@@ -12,7 +12,9 @@ const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
 function mapRows(rows:Row[]){return rows.map(r=>{const keys=Object.keys(r);const get=(names:string[])=>{const k=keys.find(x=>names.includes(norm(x)));return k?r[k]:null};const name=get(["product","productname","item","itemname","description","title","productdescription"]);const sku=get(["sku","itemcode","productcode","code","stockcode"]);const barcode=get(["barcode","ean","upc","gtin"]);const isbn=get(["isbn","isbn13","isbn10"]);const qty=Number(get(["quantity","qty","orderedqty","orderquantity","units"])||1);return {product_name:String(name||sku||barcode||isbn||"").trim(),sku:sku?String(sku).trim():null,barcode:barcode?String(barcode).trim():null,isbn:isbn?String(isbn).trim():null,quantity_ordered:Number.isFinite(qty)&&qty>0?Math.floor(qty):1};}).filter(x=>x.product_name);}
 async function extractPdfOrderLines(file:File){
  const pdfjs:any=await import("pdfjs-dist/legacy/build/pdf.mjs");
- const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),worker:false,isEvalSupported:false,useSystemFonts:true}).promise;
+ // PDF.js v4 requires an explicit worker URL in the browser. Let Next.js bundle the matching worker with this client chunk.
+ pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).toString();
+ const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useSystemFonts:true}).promise;
  const all:Row[]=[];
  for(let pageNo=1;pageNo<=pdf.numPages;pageNo++){
   const page=await pdf.getPage(pageNo);const content=await page.getTextContent();
