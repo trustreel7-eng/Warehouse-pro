@@ -25,7 +25,8 @@ function spreadsheetRowsAfterDetectedHeader(ws:any):Row[]{
  const grid=XLSX.utils.sheet_to_json(ws,{header:1,defval:"",blankrows:false,raw:false}) as unknown[][];
  const productHeaders=new Set(["product","productname","item","itemname","description","title","productdescription"]);
  const idHeaders=new Set(["sku","itemcode","productcode","code","stockcode","barcode","ean","upc","gtin","isbn","isbn13","isbn10"]);
- const quantityHeaders=new Set(["quantity","qty","orderedqty","orderquantity","units"]);\n const knownHeaders=new Set([...productHeaders,...idHeaders,...quantityHeaders]);
+ const quantityHeaders=new Set(["quantity","qty","orderedqty","orderquantity","units"]);
+ const knownHeaders=new Set([...productHeaders,...idHeaders,...quantityHeaders]);
  const headerIndex=grid.findIndex((row,index)=>{
   if(index>=50)return false;
   const headers=row.map(value=>norm(String(value??"").trim()));
