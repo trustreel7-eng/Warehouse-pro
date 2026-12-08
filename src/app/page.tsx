@@ -12,30 +12,72 @@ const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
 function mapRows(rows:Row[]){return rows.map(r=>{const keys=Object.keys(r);const get=(names:string[])=>{const k=keys.find(x=>names.includes(norm(x)));return k?r[k]:null};const name=get(["product","productname","item","itemname","description","title","productdescription"]);const sku=get(["sku","itemcode","productcode","code","stockcode"]);const barcode=get(["barcode","ean","upc","gtin"]);const isbn=get(["isbn","isbn13","isbn10"]);const qty=Number(get(["quantity","qty","orderedqty","orderquantity","units"])||1);return {product_name:String(name||sku||barcode||isbn||"").trim(),sku:sku?String(sku).trim():null,barcode:barcode?String(barcode).trim():null,isbn:isbn?String(isbn).trim():null,quantity_ordered:Number.isFinite(qty)&&qty>0?Math.floor(qty):1};}).filter(x=>x.product_name);}
 async function extractPdfOrderLines(file:File){
  const pdfjs:any=await import("pdfjs-dist/legacy/build/pdf.mjs");
- // PDF.js v4 requires an explicit worker URL in the browser. Let Next.js bundle the matching worker with this client chunk.
+ // Use the matching PDF.js worker bundled by Next.js for this browser chunk.
  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).toString();
  const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useSystemFonts:true}).promise;
- const all:Row[]=[];
+ const extracted:Row[]=[];
+ const isProductHeader=(s:string)=>/(product|item|description|title)/.test(norm(s));
+ const isQuantityHeader=(s:string)=>/(quantity|qty|units|orderedqty)/.test(norm(s));
+ const fieldName=(key:string)=>key==="product"?"Product":key==="quantity"?"Quantity":key==="barcode"?"Barcode":key==="isbn"?"ISBN":"SKU";
  for(let pageNo=1;pageNo<=pdf.numPages;pageNo++){
-  const page=await pdf.getPage(pageNo);const content=await page.getTextContent();
-  const raw=(content.items||[]).filter((x:any)=>typeof x.str==="string"&&x.str.trim()).map((x:any)=>({str:x.str.trim(),x:Number(x.transform?.[4]||0),y:Number(x.transform?.[5]||0),w:Number(x.width||0)}));
+  const page=await pdf.getPage(pageNo);
+  const content=await page.getTextContent();
+  const raw=(content.items||[]).filter((x:any)=>typeof x.str==="string"&&x.str.trim()).map((x:any)=>({str:x.str.trim(),x:Number(x.transform?.[4]||0),y:Number(x.transform?.[5]||0)}));
+  // PDF text fragments often have slightly different baselines; cluster with a wider tolerance.
   const lines:{y:number;items:any[]}[]=[];
-  for(const item of raw){let line=lines.find(l=>Math.abs(l.y-item.y)<3);if(!line){line={y:item.y,items:[]};lines.push(line);}line.items.push(item);}
-  lines.sort((a,b)=>b.y-a.y);for(const line of lines)line.items.sort((a,b)=>a.x-b.x);
-  const headerIndex=lines.findIndex(line=>{const t=norm(line.items.map(x=>x.str).join(" "));return /(product|item|description|title)/.test(t)&&/(qty|quantity|units)/.test(t);});
+  for(const item of raw){
+   let line=lines.find(l=>Math.abs(l.y-item.y)<=5);
+   if(!line){line={y:item.y,items:[]};lines.push(line);}
+   line.items.push(item);
+   line.y=line.items.reduce((sum,x)=>sum+x.y,0)/line.items.length;
+  }
+  lines.sort((a,b)=>b.y-a.y);
+  for(const line of lines)line.items.sort((a,b)=>a.x-b.x);
+  const headerIndex=lines.findIndex(line=>{
+   const joined=line.items.map(x=>x.str).join(" ");
+   return isProductHeader(joined)&&isQuantityHeader(joined);
+  });
   if(headerIndex<0)continue;
-  const header=lines[headerIndex].items;const groups:any[]=[];
-  for(const item of header){const last=groups[groups.length-1];if(last&&item.x-(last.x+last.w)<=16){last.label+=" "+item.str;last.w=Math.max(last.w,item.x+item.w-last.x);}else groups.push({x:item.x,w:item.w,label:item.str});}
-  const columns=groups.map(g=>{const n=norm(g.label);let key="";if(/product|item|description|title/.test(n))key="product";else if(/quantity|qty|units|orderedqty/.test(n))key="quantity";else if(/barcode|ean|upc|gtin/.test(n))key="barcode";else if(/isbn/.test(n))key="isbn";else if(/sku|itemcode|productcode|stockcode/.test(n))key="sku";return {...g,key};}).filter(c=>c.key);
+  const headerItems=lines[headerIndex].items;
+  // Keep individual header anchors separate. Merging nearby words can collapse Product and Quantity into one column.
+  const columns:{key:string;x:number}[]=[];
+  for(const item of headerItems){
+   const n=norm(item.str);
+   let key="";
+   if(isProductHeader(n))key="product";
+   else if(isQuantityHeader(n))key="quantity";
+   else if(/barcode|ean|upc|gtin/.test(n))key="barcode";
+   else if(/isbn/.test(n))key="isbn";
+   else if(/sku|itemcode|productcode|stockcode/.test(n))key="sku";
+   if(key&&!columns.some(c=>c.key===key))columns.push({key,x:item.x});
+  }
   if(!columns.some(c=>c.key==="product")||!columns.some(c=>c.key==="quantity"))continue;
+  columns.sort((a,b)=>a.x-b.x);
+  const boundaries=columns.slice(0,-1).map((c,i)=>(c.x+columns[i+1].x)/2);
   for(const line of lines.slice(headerIndex+1)){
-   const text=line.items.map(x=>x.str).join(" ").trim();if(!text||/^(page\s+\d+|total|subtotal|grand total)/i.test(text))continue;
-   const row:Row={};for(const c of columns)row[c.key==="product"?"Product":c.key==="quantity"?"Quantity":c.key==="barcode"?"Barcode":c.key==="isbn"?"ISBN":"SKU"]="";
-   for(const item of line.items){const col=columns.reduce((best,c)=>Math.abs(c.x-item.x)<Math.abs(best.x-item.x)?c:best,columns[0]);const field=col.key==="product"?"Product":col.key==="quantity"?"Quantity":col.key==="barcode"?"Barcode":col.key==="isbn"?"ISBN":"SKU";row[field]=(row[field]+" "+item.str).trim();}
-   if(row.Product&&row.Quantity&&/^\d+(?:\.\d+)?$/.test(String(row.Quantity).replace(/,/g,"")))all.push(row);
+   const joined=line.items.map(x=>x.str).join(" ").trim();
+   if(!joined||/^(page\s*\d+|total|subtotal|grand total|continued)/i.test(joined))continue;
+   const row:Row={Product:"",Quantity:"",SKU:"",Barcode:"",ISBN:""};
+   for(const item of line.items){
+    let colIndex=boundaries.findIndex(boundary=>item.x<boundary);
+    if(colIndex<0)colIndex=columns.length-1;
+    const key=columns[colIndex].key;
+    row[fieldName(key)]=(row[fieldName(key)]+" "+item.str).trim();
+   }
+   // Some PDFs expose an entire table row as one text fragment instead of separate positioned cells.
+   if(line.items.length===1&&!row.Quantity){
+    const match=joined.match(/^(.*?)\s+(\d+(?:,\d{3})*(?:\.\d+)?)$/);
+    if(match){row.Product=match[1].trim();row.Quantity=match[2].replace(/,/g,"");}
+   }
+   const qtyText=String(row.Quantity||"").replace(/,/g,"").trim();
+   const qty=Number(qtyText);
+   if(row.Product&&qtyText&&Number.isInteger(qty)&&qty>0){
+    extracted.push({Product:row.Product,SKU:row.SKU||"",Barcode:row.Barcode||"",ISBN:row.ISBN||"",Quantity:qty});
+   }
   }
  }
- const mapped=mapRows(all);if(!mapped.length)throw new Error("PDF se product rows confidently extract nahi huay. PDF mein Product/Item aur Quantity column headers honay chahiye. Spreadsheet export ya manual order entry use karo.");
+ const mapped=mapRows(extracted);
+ if(!mapped.length)throw new Error("PDF mein readable table rows nahi milin. Table ke column headers Product (ya Item) aur Quantity rakhein; scanned/image-only PDF ko pehle OCR ya Excel mein convert karein.");
  if(mapped.some(x=>!Number.isInteger(x.quantity_ordered)||x.quantity_ordered<1))throw new Error("PDF quantity values verify nahi ho sakin. Import cancel kar diya.");
  return mapped;
 }
