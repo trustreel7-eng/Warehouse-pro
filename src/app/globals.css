@@ -106,3 +106,5 @@ td strong{font-weight:650}
  .scan-form .btn{width:100%}
  .scanner-actions{align-items:flex-start;flex-direction:column}
 }
+
+.box-panel{background:#fafafa;box-shadow:none}
