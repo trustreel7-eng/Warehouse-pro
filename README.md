@@ -1,6 +1,6 @@
-# Warehouse Pro
+# Pick Pack Pro
 
-Warehouse Pro is a mobile-first warehouse order-fulfilment app built with Next.js 15, Supabase Auth/Postgres/Storage and Vercel.
+Pick Pack Pro is a mobile-first warehouse order-fulfilment app built with Next.js 15, Supabase Auth/Postgres/Storage and Vercel.
 
 ## Included workflows
 
@@ -67,7 +67,7 @@ npm run build
 
 ## Supabase production configuration
 
-The hosted Warehouse Pro project already contains the app tables, RLS policies, transactional RPCs and private `warehouse-imports` bucket. The app calls these authenticated RPCs:
+The hosted Pick Pack Pro project already contains the app tables, RLS policies, transactional RPCs and private `warehouse-imports` bucket. The app calls these authenticated RPCs:
 
 - `create_workspace(workspace_name)`
 - `record_warehouse_scan(item_uuid, scanned_code, scan_key)`
