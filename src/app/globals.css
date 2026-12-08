@@ -386,3 +386,5 @@ svg{display:block;flex:0 0 auto}
 @media(prefers-reduced-motion:reduce){
  .label-scan-beam,.camera-spinner{animation:none}
 }
+
+.auth-recovery-note{margin:14px 0 0;color:#737373;font-size:12px;line-height:1.55;text-align:center}
