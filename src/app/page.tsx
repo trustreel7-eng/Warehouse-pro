@@ -121,8 +121,8 @@ export default function Home(){
  const [tab,setTab]=useState("Dashboard"),[orders,setOrders]=useState<Order[]>([]),[clients,setClients]=useState<Client[]>([]),[products,setProducts]=useState<Product[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [clientForm,setClientForm]=useState({name:"",email:"",phone:"",notes:""}),[productForm,setProductForm]=useState({name:"",sku:"",barcode:"",isbn:"",description:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});
  const [orderForm,setOrderForm]=useState({order_number:"",client_id:"",notes:"",product_name:"",sku:"",barcode:"",isbn:"",quantity:"1"});
- const [selectedOrder,setSelectedOrder]=useState(""),[scanCode,setScanCode]=useState(""),[scanMsg,setScanMsg]=useState(""),[scanBusy,setScanBusy]=useState(false),[cameraActive,setCameraActive]=useState(false),[cameraError,setCameraError]=useState(""),[boxes,setBoxes]=useState<Row[]>([]),[boxForm,setBoxForm]=useState({box_number:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""}),[alloc,setAlloc]=useState<Record<string,string>>({});
- const scanInputRef=useRef<HTMLInputElement>(null),videoRef=useRef<HTMLVideoElement>(null),cameraControlsRef=useRef<any>(null),scanTimerRef=useRef<number|null>(null),scanBurstStartedRef=useRef<number|null>(null),scanQueueRef=useRef<string[]>([]),scanLockRef=useRef(false),cameraRunRef=useRef(0),cameraHandledRef=useRef(false);
+ const [selectedOrder,setSelectedOrder]=useState(""),[scanCode,setScanCode]=useState(""),[scanMsg,setScanMsg]=useState(""),[scanBusy,setScanBusy]=useState(false),[cameraActive,setCameraActive]=useState(false),[cameraError,setCameraError]=useState(""),[scannerPage,setScannerPage]=useState(false),[boxes,setBoxes]=useState<Row[]>([]),[boxForm,setBoxForm]=useState({box_number:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""}),[alloc,setAlloc]=useState<Record<string,string>>({});
+ const scanInputRef=useRef<HTMLInputElement>(null),videoRef=useRef<HTMLVideoElement>(null),cameraControlsRef=useRef<any>(null),scanTimerRef=useRef<number|null>(null),scanBurstStartedRef=useRef<number|null>(null),scanQueueRef=useRef<string[]>([]),scanLockRef=useRef(false),cameraRunRef=useRef(0),cameraLastCodeRef=useRef(""),cameraLastSeenAtRef=useRef(0),audioContextRef=useRef<AudioContext|null>(null);
  const fileRef=useRef<HTMLInputElement>(null);
  const clearMsg=()=>{setError("");setNotice("");};
  const load=useCallback(async(oid:string)=>{setBusy(true);clearMsg();try{
@@ -137,8 +137,9 @@ export default function Home(){
  const init=useCallback(async()=>{const {data:{session}}=await db().auth.getSession();setClient(session?.user||null);if(session?.user){const {data,error}=await db().from("memberships").select("organization_id,organizations(name)").eq("user_id",session.user.id).limit(1).maybeSingle();if(error)throw error;if(data){setOrg(data.organization_id);setOrgName((data as any).organizations?.name||"Warehouse");}}},[]);
  useEffect(()=>{init().catch((e:any)=>setError(e.message));const {data:{subscription}}=db().auth.onAuthStateChange((_ev,s)=>{setClient(s?.user||null);if(!s?.user){setOrg(null);setOrders([]);}});return()=>subscription.unsubscribe();},[init]);
  useEffect(()=>{if(org)load(org);},[org,load]);
- useEffect(()=>{if(selectedOrder&&tab==="Pick & Pack"){const timer=window.setTimeout(()=>scanInputRef.current?.focus(),0);return()=>window.clearTimeout(timer);}},[selectedOrder,tab]);
- useEffect(()=>()=>{if(scanTimerRef.current)window.clearTimeout(scanTimerRef.current);cameraRunRef.current+=1;cameraControlsRef.current?.stop?.();},[]);
+ useEffect(()=>{if(selectedOrder&&tab==="Pick & Pack"&&!scannerPage){const timer=window.setTimeout(()=>scanInputRef.current?.focus(),0);return()=>window.clearTimeout(timer);}},[selectedOrder,tab,scannerPage]);
+ useEffect(()=>{if(!scannerPage)return;const timer=window.setTimeout(()=>{void startCameraScan();},120);return()=>{window.clearTimeout(timer);stopCameraScan();};},[scannerPage]);
+ useEffect(()=>()=>{if(scanTimerRef.current)window.clearTimeout(scanTimerRef.current);cameraRunRef.current+=1;cameraControlsRef.current?.stop?.();if(audioContextRef.current)void audioContextRef.current.close().catch(()=>{});},[]);
  const selected=orders.find(o=>o.id===selectedOrder);
  const allItems=selected?.order_items||[];
  const total=orders.length, pending=orders.filter(o=>!["ready_to_dispatch","dispatched","completed","cancelled"].includes(o.status)).length, ready=orders.filter(o=>o.status==="ready_to_dispatch").length, units=orders.reduce((n,o)=>n+(o.order_items||[]).reduce((m,i)=>m+Number(i.quantity_ordered||0),0),0);
@@ -157,6 +158,42 @@ export default function Home(){
  async function confirmPdfImport(){if(!pdfReview)return;clearMsg();setBusy(true);try{await saveImportedOrder(pdfReview.file,pdfReview.lines);setPdfReview(null);}catch(e:any){setError(e.message||"PDF import failed");}finally{setBusy(false);}}
  async function refreshBoxes(orderId:string){const {data,error}=await db().from("boxes").select("id,box_number,status,length_mm,width_mm,height_mm,weight_g,box_items(id,order_item_id,quantity)").eq("order_id",orderId).order("created_at");if(error)throw error;setBoxes(data||[]);}
  async function chooseOrder(id:string){stopCameraScan();scanQueueRef.current=[];setScanCode("");scanBurstStartedRef.current=null;setSelectedOrder(id);setScanMsg("");try{await refreshBoxes(id);}catch(e:any){setError(e.message);}}
+ function primeScannerAudio(){
+  try{
+   const AudioContextCtor=(window as any).AudioContext||(window as any).webkitAudioContext;
+   if(!AudioContextCtor)return;
+   if(!audioContextRef.current)audioContextRef.current=new AudioContextCtor();
+   if(audioContextRef.current.state==="suspended")void audioContextRef.current.resume();
+  }catch{}
+ }
+ function playScanBeep(){
+  try{
+   const ctx=audioContextRef.current;
+   if(!ctx)return;
+   if(ctx.state==="suspended")void ctx.resume();
+   const oscillator=ctx.createOscillator();
+   const gain=ctx.createGain();
+   const start=ctx.currentTime;
+   oscillator.type="sine";
+   oscillator.frequency.setValueAtTime(1040,start);
+   oscillator.frequency.exponentialRampToValueAtTime(780,start+0.11);
+   gain.gain.setValueAtTime(0.0001,start);
+   gain.gain.exponentialRampToValueAtTime(0.14,start+0.012);
+   gain.gain.exponentialRampToValueAtTime(0.0001,start+0.17);
+   oscillator.connect(gain);gain.connect(ctx.destination);
+   oscillator.start(start);oscillator.stop(start+0.18);
+   if("vibrate" in navigator)navigator.vibrate?.(35);
+  }catch{}
+ }
+ function openCameraScanner(){
+  primeScannerAudio();
+  setCameraError("");
+  setScannerPage(true);
+ }
+ function closeCameraScanner(){
+  setScannerPage(false);
+  stopCameraScan();
+ }
  const processScan=useCallback(async(rawCode:string)=>{
   const code=normalizeScanCode(rawCode);
   if(!code)return;
@@ -175,14 +212,16 @@ export default function Home(){
      if(!item)throw new Error("Barcode "+nextCode+" not found in this order or product catalogue.");
      const {data,error}=await db().rpc("record_warehouse_scan",{item_uuid:item.id,scanned_code:nextCode,scan_key:crypto.randomUUID()});
      if(error)throw error;
+     playScanBeep();
      setScanMsg("Scan accepted · "+item.product_name+" · "+data+"/"+item.quantity_ordered);
      await load(org);
     }catch(e:any){setScanMsg(e.message||"Scan failed. Check the barcode and try again.");}
    }
   }finally{
-   scanLockRef.current=false;setScanBusy(false);window.setTimeout(()=>scanInputRef.current?.focus(),0);
+   scanLockRef.current=false;setScanBusy(false);
+   if(!scannerPage)window.setTimeout(()=>scanInputRef.current?.focus(),0);
   }
- },[org,selected,allItems,products,load]);
+ },[org,selected,allItems,products,load,scannerPage]);
  async function quickScanItem(item:any){const code=item.barcode||item.sku||item.isbn;if(!code){setScanMsg("This order line has no SKU, barcode or ISBN. Scan another identifier or enter it manually.");return;}await processScan(code);}
  function handleScanInput(value:string){
   setScanCode(value);
@@ -203,25 +242,82 @@ export default function Home(){
  async function startCameraScan(){
   setCameraError("");
   if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){setCameraError("Camera scanning needs HTTPS and browser camera permission. USB/Bluetooth scanners can still be used.");return;}
-  const videoElement=videoRef.current;if(!videoElement){setCameraError("Camera preview is not ready. Please try again.");return;}
-  const run=++cameraRunRef.current;cameraHandledRef.current=false;setCameraActive(true);
+  const videoElement=videoRef.current;
+  if(!videoElement){setCameraError("Camera preview is not ready. Please try again.");return;}
+  const run=++cameraRunRef.current;
+  cameraLastCodeRef.current="";
+  cameraLastSeenAtRef.current=0;
+  setCameraActive(true);
   try{
    const {BrowserMultiFormatReader}=await import("@zxing/browser");
    const reader=new BrowserMultiFormatReader();
-   const controls=await reader.decodeFromVideoDevice(undefined,videoElement,(result,_decodeError,callbackControls)=>{
-    if(result&&cameraRunRef.current===run&&!cameraHandledRef.current){
-     cameraHandledRef.current=true;callbackControls.stop();cameraControlsRef.current=null;setCameraActive(false);void processScan(result.getText());
-    }
-   });
-   if(cameraRunRef.current===run&&!cameraHandledRef.current)cameraControlsRef.current=controls;
+   const onDecode=(result:any)=>{
+    if(!result||cameraRunRef.current!==run)return;
+    const raw=result.getText();
+    const code=normalizeScanCode(raw);
+    if(!code)return;
+    const now=Date.now();
+    const sameCodeStillInFrame=cameraLastCodeRef.current===code&&now-cameraLastSeenAtRef.current<1450;
+    cameraLastCodeRef.current=code;
+    cameraLastSeenAtRef.current=now;
+    if(!sameCodeStillInFrame)void processScan(raw);
+   };
+   let controls:any;
+   try{
+    controls=await reader.decodeFromConstraints({
+     audio:false,
+     video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}
+    },videoElement,onDecode);
+   }catch{
+    controls=await reader.decodeFromVideoDevice(undefined,videoElement,onDecode);
+   }
+   if(cameraRunRef.current===run){cameraControlsRef.current=controls;setCameraActive(true);}
    else controls.stop();
-  }catch(e:any){if(cameraRunRef.current===run){setCameraActive(false);setCameraError(e.message||"Unable to start camera. Check permissions and close other camera apps.");}}
+  }catch(e:any){
+   if(cameraRunRef.current===run){setCameraActive(false);setCameraError(e.message||"Unable to start camera. Check browser permissions and close other camera apps.");}
+  }
  }
- function stopCameraScan(){cameraRunRef.current+=1;cameraControlsRef.current?.stop?.();cameraControlsRef.current=null;setCameraActive(false);window.setTimeout(()=>scanInputRef.current?.focus(),0);}
+ function stopCameraScan(){
+  cameraRunRef.current+=1;
+  cameraControlsRef.current?.stop?.();
+  cameraControlsRef.current=null;
+  setCameraActive(false);
+ }
  async function createBox(e:any){e.preventDefault();if(!org||!selected)return;clearMsg();setBusy(true);try{const {error}=await db().from("boxes").insert({organization_id:org,order_id:selected.id,box_number:boxForm.box_number,length_mm:boxForm.length_mm?Number(boxForm.length_mm):null,width_mm:boxForm.width_mm?Number(boxForm.width_mm):null,height_mm:boxForm.height_mm?Number(boxForm.height_mm):null,weight_g:boxForm.weight_g?Number(boxForm.weight_g):null,packed_by:client.id});if(error)throw error;setBoxForm({box_number:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});await refreshBoxes(selected.id);setNotice("Box created.");setShowBoxForm(false);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
  async function allocate(boxId:string,itemId:string){if(!selected||!org)return;const qty=Number(alloc[boxId+itemId]||0);if(!Number.isInteger(qty)||qty<1){setError("Enter a positive whole-number quantity.");return;}clearMsg();try{const {error}=await db().rpc("allocate_warehouse_box_item",{box_uuid:boxId,item_uuid:itemId,add_quantity:qty});if(error)throw error;setAlloc({...alloc,[boxId+itemId]:""});await refreshBoxes(selected.id);await load(org);setNotice("Quantity allocated to box.");}catch(e:any){setError(e.message);}}
  async function markReady(){if(!selected||!org)return;try{const {error}=await db().rpc("mark_warehouse_order_ready",{order_uuid:selected.id});if(error)throw error;await refreshBoxes(selected.id);await load(org);setNotice("Order marked ready to dispatch. All boxes have been sealed.");}catch(e:any){setError(e.message);}}
  async function signOut(){await db().auth.signOut();setClient(null);setOrg(null);}
+ if(scannerPage&&client&&org&&selected)return <main className="camera-scanner-page">
+  <header className="camera-scanner-header">
+   <button className="scanner-back-button" aria-label="Back to picking" onClick={closeCameraScanner}><AppIcon name="back"/></button>
+   <div className="camera-header-copy"><span>WAREHOUSE CAMERA</span><strong>Barcode scanner</strong><small>{selected.order_number}</small></div>
+   <span className={cameraActive?"camera-ready-pill":"camera-wait-pill"}><i/>{cameraActive?"Live":"Starting"}</span>
+  </header>
+  <section className="camera-scanner-content">
+   <div className="camera-intro"><div className="eyebrow">LABEL SCANNING</div><h1>Scan product label</h1><p>Place the barcode anywhere inside the wide frame. Keep the label flat and hold steady.</p></div>
+   <div className="camera-viewport">
+    <video ref={videoRef} muted playsInline autoPlay/>
+    <div className="camera-viewport-shade"/>
+    <div className="label-scan-frame" aria-hidden="true">
+     <span className="frame-corner top-left"/><span className="frame-corner top-right"/>
+     <span className="frame-corner bottom-left"/><span className="frame-corner bottom-right"/>
+     <span className="label-scan-beam"/>
+    </div>
+    <div className="camera-frame-caption">ALIGN THE BARCODE WITHIN THIS LABEL AREA</div>
+    {!cameraActive&&!cameraError&&<div className="camera-start-overlay"><span className="camera-spinner"/><strong>Opening camera…</strong><small>Requesting rear camera access</small></div>}
+   </div>
+   {cameraError&&<div className="camera-error-panel"><div><strong>Camera unavailable</strong><p>{cameraError}</p></div><button className="primary-action" onClick={()=>void startCameraScan()}>Try again</button></div>}
+   <section className="camera-scan-feedback">
+    <div className="camera-feedback-top"><div className="camera-feedback-icon"><AppIcon name="scan"/></div><div><strong>{scanBusy?"Checking scan…":cameraActive?"Ready to scan":"Camera paused"}</strong><small>{scanBusy?"Verifying barcode with your order":cameraActive?"The next barcode is detected automatically":"Allow camera access to begin"}</small></div></div>
+    {scanMsg&&<div className={scanMsg.toLowerCase().includes("accepted")?"camera-last-scan accepted":"camera-last-scan"}><span>{scanMsg.toLowerCase().includes("accepted")?"✓":"!"}</span><div><strong>{scanMsg.toLowerCase().includes("accepted")?"Scan successful":"Scan needs attention"}</strong><small>{scanMsg}</small></div></div>}
+    <div className="camera-count-row"><span>Order picking progress</span><strong>{totalScanned} <i>/</i> {totalOrdered} units</strong></div>
+    <div className="mobile-progress camera-progress"><span style={{width:scanPercent+"%"}}/></div>
+    <div className="camera-hint"><AppIcon name="volume"/> A short beep and vibration confirm each accepted scan.</div>
+   </section>
+  </section>
+  <footer className="camera-scanner-footer"><button className="camera-close-action" onClick={closeCameraScanner}>Back to picking</button><span>Keep the product label within the frame</span></footer>
+ </main>;
+
  const filteredOrders=orders.filter(o=>{
   const query=orderSearch.trim().toLowerCase();
   const matchesQuery=!query||o.order_number.toLowerCase().includes(query)||(o.clients?.name||"").toLowerCase().includes(query);
@@ -433,9 +529,7 @@ export default function Home(){
       <input ref={scanInputRef} className="scan-entry" autoComplete="off" placeholder="Scan SKU, barcode or ISBN…" value={scanCode} onChange={e=>handleScanInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void scan(e);}}}/>
       <button className="primary-action" disabled={scanBusy||!scanCode.trim()}>{scanBusy?"Checking…":"Record scan"}</button>
      </form>
-     <div className="scanner-options"><button type="button" className="secondary-action" onClick={cameraActive?stopCameraScan:startCameraScan}><AppIcon name="camera"/>{cameraActive?"Stop camera":"Use camera scanner"}</button><small>USB / Bluetooth scanners work in keyboard mode.</small></div>
-     <video ref={videoRef} className={cameraActive?"camera-feed active":"camera-feed"} muted playsInline autoPlay/>
-     {cameraError&&<div className="app-alert error">{cameraError}</div>}
+     <div className="scanner-options"><button type="button" className="secondary-action full-width" onClick={openCameraScanner}><AppIcon name="camera"/> Open camera scanner</button><small>Camera opens in a dedicated full-screen view. USB / Bluetooth scanners remain supported here.</small></div>
      {scanMsg&&<div className={scanMsg.toLowerCase().includes("accepted")?"app-alert success":"app-alert error"}>{scanMsg}</div>}
      <div className="scan-progress-meta"><span>Scanning progress</span><strong>{totalScanned} / {totalOrdered}</strong></div><div className="mobile-progress"><span style={{width:scanPercent+"%"}}/></div>
     </section>
