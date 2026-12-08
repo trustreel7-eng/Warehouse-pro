@@ -287,6 +287,26 @@ export default function Home(){
  async function allocate(boxId:string,itemId:string){if(!selected||!org)return;const qty=Number(alloc[boxId+itemId]||0);if(!Number.isInteger(qty)||qty<1){setError("Enter a positive whole-number quantity.");return;}clearMsg();try{const {error}=await db().rpc("allocate_warehouse_box_item",{box_uuid:boxId,item_uuid:itemId,add_quantity:qty});if(error)throw error;setAlloc({...alloc,[boxId+itemId]:""});await refreshBoxes(selected.id);await load(org);setNotice("Quantity allocated to box.");}catch(e:any){setError(e.message);}}
  async function markReady(){if(!selected||!org)return;try{const {error}=await db().rpc("mark_warehouse_order_ready",{order_uuid:selected.id});if(error)throw error;await refreshBoxes(selected.id);await load(org);setNotice("Order marked ready to dispatch. All boxes have been sealed.");}catch(e:any){setError(e.message);}}
  async function signOut(){await db().auth.signOut();setClient(null);setOrg(null);}
+  const filteredOrders=orders.filter(o=>{
+  const query=orderSearch.trim().toLowerCase();
+  const matchesQuery=!query||o.order_number.toLowerCase().includes(query)||(o.clients?.name||"").toLowerCase().includes(query);
+  const matchesFilter=orderFilter==="All"
+   ||(orderFilter==="Imported"&&o.status==="imported")
+   ||(orderFilter==="In progress"&&["picking","packing","new"].includes(o.status))
+   ||(orderFilter==="Ready"&&o.status==="ready_to_dispatch");
+  return matchesQuery&&matchesFilter;
+ });
+ const filteredProducts=products.filter(p=>!productSearch.trim()||p.name.toLowerCase().includes(productSearch.trim().toLowerCase())||String(p.sku||"").toLowerCase().includes(productSearch.trim().toLowerCase())||String(p.barcode||"").includes(productSearch.trim()));
+ const importedOrders=orders.filter(o=>o.status==="imported");
+ const totalOrdered=allItems.reduce((n,i)=>n+Number(i.quantity_ordered||0),0);
+ const totalScanned=allItems.reduce((n,i)=>n+Number(i.quantity_scanned||0),0);
+ const totalPacked=boxes.reduce((n,b)=>n+(b.box_items||[]).reduce((m:number,x:any)=>m+Number(x.quantity||0),0),0);
+ const scanPercent=totalOrdered?Math.min(100,Math.round(totalScanned*100/totalOrdered)):0;
+ const packPercent=totalOrdered?Math.min(100,Math.round(totalPacked*100/totalOrdered)):0;
+ const allScanned=totalOrdered>0&&totalScanned===totalOrdered;
+ const canDispatch=allScanned&&totalPacked===totalOrdered&&boxes.length>0;
+ const statusLabel=(status:string)=>status==="ready_to_dispatch"?"Ready to dispatch":status.replaceAll("_"," ");
+ const pageTitle=tab==="Packing & Dispatch"?"Pack & Dispatch":tab==="Pick & Pack"?"Pick & Pack":tab==="Dashboard"?"Dashboard":tab;
  if(scannerPage&&client&&org&&selected)return <main className="camera-scanner-page">
   <header className="camera-scanner-header">
    <button className="scanner-back-button" aria-label="Back to picking" onClick={closeCameraScanner}><AppIcon name="back"/></button>
@@ -317,27 +337,6 @@ export default function Home(){
   </section>
   <footer className="camera-scanner-footer"><button className="camera-close-action" onClick={closeCameraScanner}>Back to picking</button><span>Keep the product label within the frame</span></footer>
  </main>;
-
- const filteredOrders=orders.filter(o=>{
-  const query=orderSearch.trim().toLowerCase();
-  const matchesQuery=!query||o.order_number.toLowerCase().includes(query)||(o.clients?.name||"").toLowerCase().includes(query);
-  const matchesFilter=orderFilter==="All"
-   ||(orderFilter==="Imported"&&o.status==="imported")
-   ||(orderFilter==="In progress"&&["picking","packing","new"].includes(o.status))
-   ||(orderFilter==="Ready"&&o.status==="ready_to_dispatch");
-  return matchesQuery&&matchesFilter;
- });
- const filteredProducts=products.filter(p=>!productSearch.trim()||p.name.toLowerCase().includes(productSearch.trim().toLowerCase())||String(p.sku||"").toLowerCase().includes(productSearch.trim().toLowerCase())||String(p.barcode||"").includes(productSearch.trim()));
- const importedOrders=orders.filter(o=>o.status==="imported");
- const totalOrdered=allItems.reduce((n,i)=>n+Number(i.quantity_ordered||0),0);
- const totalScanned=allItems.reduce((n,i)=>n+Number(i.quantity_scanned||0),0);
- const totalPacked=boxes.reduce((n,b)=>n+(b.box_items||[]).reduce((m:number,x:any)=>m+Number(x.quantity||0),0),0);
- const scanPercent=totalOrdered?Math.min(100,Math.round(totalScanned*100/totalOrdered)):0;
- const packPercent=totalOrdered?Math.min(100,Math.round(totalPacked*100/totalOrdered)):0;
- const allScanned=totalOrdered>0&&totalScanned===totalOrdered;
- const canDispatch=allScanned&&totalPacked===totalOrdered&&boxes.length>0;
- const statusLabel=(status:string)=>status==="ready_to_dispatch"?"Ready to dispatch":status.replaceAll("_"," ");
- const pageTitle=tab==="Packing & Dispatch"?"Pack & Dispatch":tab==="Pick & Pack"?"Pick & Pack":tab==="Dashboard"?"Dashboard":tab;
  if(!client)return <main className="mobile-auth-shell">
   <header className="auth-brand"><div className="brand-mark">W</div><div><strong>Warehouse Pro</strong><span>Mobile fulfilment &amp; barcode WMS</span></div></header>
   <div className="auth-content">
