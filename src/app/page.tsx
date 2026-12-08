@@ -9,7 +9,7 @@ type Client = {id:string;name:string;email:string|null;phone:string|null;notes:s
 type Product = {id:string;name:string;sku:string|null;barcode:string|null;isbn:string|null;description:string|null;length_mm:number|null;width_mm:number|null;height_mm:number|null;weight_g:number|null};
 const db = () => supabase();
 const norm=(s:string)=>s.toLowerCase().replace(/[^a-z0-9]/g,"");
-const normalizeScanCode=(value:unknown)=>String(value??"").normalize("NFKC").trim().replace(/^\\](?:C1|E0|D2)/i,"").replace(/[\\u0000-\\u001f\\u007f]/g,"").replace(/[^a-zA-Z0-9]/g,"").toUpperCase();
+const normalizeScanCode=(value:unknown)=>String(value??"").normalize("NFKC").trim().replace(/^\](?:C1|E0|D2)/i,"").replace(/[\u0000-\u001f\u007f]/g,"").replace(/[^a-zA-Z0-9]/g,"").toUpperCase();
 function matchingCatalogProduct(products:Product[],line:any):Product|null{
  const lineCodes=[line?.sku,line?.barcode,line?.isbn].map(normalizeScanCode).filter(Boolean);
  const byCode=products.filter(p=>[p.sku,p.barcode,p.isbn].some(code=>{const key=normalizeScanCode(code);return !!key&&lineCodes.includes(key);}));
@@ -20,13 +20,12 @@ function matchingCatalogProduct(products:Product[],line:any):Product|null{
  const byName=products.filter(p=>norm(p.name)===nameKey);
  return byName.length===1?byName[0]:null;
 }
-function mapRows(rows:Row[]){return rows.map(r=>{const keys=Object.keys(r);const get=(names:string[])=>{const k=keys.find(x=>names.includes(norm(x)));return k?r[k]:null};const name=get(["product","productname","item","itemname","description","title","productdescription"]);const sku=get(["sku","itemcode","productcode","code","stockcode"]);const barcode=get(["barcode","ean","upc","gtin"]);const isbn=get(["isbn","isbn13","isbn10"]);const qtyRaw=get(["quantity","qty","orderedqty","orderquantity","units"]);const qty=qtyRaw===null||String(qtyRaw).trim()===""?NaN:Number(String(qtyRaw).replace(/,/g,""));return {product_name:String(name||sku||barcode||isbn||"").trim(),sku:sku?String(sku).trim():null,barcode:barcode?String(barcode).trim():null,isbn:isbn?String(isbn).trim():null,quantity_ordered:Number.isInteger(qty)&&qty>0?qty:0};}).filter(x=>x.product_name);}
+function mapRows(rows:Row[]){return rows.map(r=>{const keys=Object.keys(r);const get=(names:string[])=>{const k=keys.find(x=>names.includes(norm(x)));return k?r[k]:null};const name=get(["product","productname","item","itemname","description","title","productdescription"]);const sku=get(["sku","itemcode","productcode","code","stockcode"]);const barcode=get(["barcode","ean","upc","gtin"]);const isbn=get(["isbn","isbn13","isbn10"]);const qtyRaw=get(["quantity","qty","orderedqty","orderquantity","quantityordered","orderedquantity","qtyordered","orderqty","units","unitsordered"]);const qty=qtyRaw===null||String(qtyRaw).trim()===""?NaN:Number(String(qtyRaw).replace(/,/g,""));return {product_name:String(name||sku||barcode||isbn||"").trim(),sku:sku?String(sku).trim():null,barcode:barcode?String(barcode).trim():null,isbn:isbn?String(isbn).trim():null,quantity_ordered:Number.isInteger(qty)&&qty>0?qty:0};}).filter(x=>x.product_name);}
 function spreadsheetRowsAfterDetectedHeader(ws:any):Row[]{
  const grid=XLSX.utils.sheet_to_json(ws,{header:1,defval:"",blankrows:false,raw:false}) as unknown[][];
  const productHeaders=new Set(["product","productname","item","itemname","description","title","productdescription"]);
  const idHeaders=new Set(["sku","itemcode","productcode","code","stockcode","barcode","ean","upc","gtin","isbn","isbn13","isbn10"]);
- const quantityHeaders=new Set(["quantity","qty","orderedqty","orderquantity","units"]);
- const knownHeaders=new Set([...productHeaders,...idHeaders,...quantityHeaders]);
+ const quantityHeaders=new Set(["quantity","qty","orderedqty","orderquantity","quantityordered","orderedquantity","qtyordered","orderqty","units","unitsordered"]);
  const headerIndex=grid.findIndex((row,index)=>{
   if(index>=50)return false;
   const headers=row.map(value=>norm(String(value??"").trim()));
