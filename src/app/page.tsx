@@ -163,7 +163,7 @@ export default function Home(){
    const AudioContextCtor=(window as any).AudioContext||(window as any).webkitAudioContext;
    if(!AudioContextCtor)return;
    if(!audioContextRef.current)audioContextRef.current=new AudioContextCtor();
-   if(audioContextRef.current.state==="suspended")void audioContextRef.current.resume();
+   const ctx=audioContextRef.current;if(ctx&&ctx.state==="suspended")void ctx.resume();
   }catch{}
  }
  function playScanBeep(){
