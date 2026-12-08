@@ -74,7 +74,7 @@ The hosted Warehouse Pro project already contains the app tables, RLS policies, 
 - `allocate_warehouse_box_item(box_uuid, item_uuid, add_quantity)`
 - `mark_warehouse_order_ready(order_uuid)`
 
-**Migration portability note:** the GitHub repository currently contains the barcode-normalisation migration, but it does not yet contain the full historical schema migration set needed to rebuild a fresh Supabase project from zero. Do not run a production reset or assume `supabase db reset` can recreate the hosted database from this repository. A full schema baseline still needs to be checked in before fresh-project provisioning is repeatable.
+**Migration portability note:** the repository now tracks the hosted hardening migrations for barcode normalisation, private RLS helper functions, duplicate scan-index cleanup, and invoker RPC wrappers. The earlier historical schema migrations that originally created the app tables, policies, storage bucket and first RPCs are still missing from Git. Do not run a production reset or assume `supabase db reset` can recreate the hosted database from this repository. A complete clean-install schema baseline still needs to be checked in before fresh-project provisioning is repeatable.
 
 ## Production handover checklist
 
