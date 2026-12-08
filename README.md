@@ -80,9 +80,9 @@ The hosted Warehouse Pro project already contains the app tables, RLS policies, 
 
 The production site is deployed, but these account/device acceptance items still need to be completed:
 
-1. Set the Supabase Auth Site URL to the production origin and add the production redirect wildcard. Keep `http://localhost:3000/**` only if local development is required.
-2. Configure verified SMTP for confirmation and password-reset emails.
-3. Review Supabase leaked-password protection; the current project security advisor reports it disabled.
+1. In [Supabase Auth URL Configuration](https://supabase.com/dashboard/project/hnyxonxttvkxgtwbteej/auth/url-configuration), set **Site URL** to `https://warehouse-pro-rebuild.vercel.app` and add **Redirect URL** `https://warehouse-pro-rebuild.vercel.app/**`. Keep `http://localhost:3000/**` only if local development is required.
+2. Configure and verify custom SMTP for confirmation and password-reset emails. SMTP provider credentials must be supplied by the project owner in the Supabase Dashboard; do not commit SMTP secrets to Git or Vercel source files.
+3. Leaked-password protection is currently disabled. This Supabase organization is on the Free plan, and Supabase documents this feature as Pro-plan-and-above. Upgrade only after approving the subscription cost.
 4. Create/confirm the production owner account and complete one real password-reset cycle.
 5. Create a workspace, then verify client and product create/edit/delete.
 6. Import a representative XLSX/CSV order, product catalogue and a text-based PDF; compare the resulting rows and totals to the source files.
