@@ -74,6 +74,8 @@ The hosted Warehouse Pro project already contains the app tables, RLS policies, 
 - `allocate_warehouse_box_item(box_uuid, item_uuid, add_quantity)`
 - `mark_warehouse_order_ready(order_uuid)`
 
+The public RPC endpoints are `SECURITY INVOKER` wrappers. Their privileged implementations and the RLS membership/role helpers live in the non-exposed `private` schema, with explicit authenticated-only grants. Allocation and dispatch checks run transactionally in the database. A live authenticated database QA transaction has passed: GS1 prefix scanning, wrong-code rejection, over-scan rejection, same-box quantity increment, multi-box allocation, over-pack rejection, dispatch readiness and box sealing. The temporary QA rows were rolled back after the test.
+
 **Migration portability note:** the repository now tracks the hosted hardening migrations for barcode normalisation, private RLS helper functions, duplicate scan-index cleanup, and invoker RPC wrappers. The earlier historical schema migrations that originally created the app tables, policies, storage bucket and first RPCs are still missing from Git. Do not run a production reset or assume `supabase db reset` can recreate the hosted database from this repository. A complete clean-install schema baseline still needs to be checked in before fresh-project provisioning is repeatable.
 
 ## Production handover checklist
