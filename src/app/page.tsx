@@ -113,6 +113,11 @@ async function extractPdfOrderLines(file:File){
 export default function Home(){
  const [client,setClient]=useState<any>(null),[org,setOrg]=useState<string|null>(null),[orgName,setOrgName]=useState(""),[authMode,setAuthMode]=useState<"login"|"signup">("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
  const [pdfReview,setPdfReview]=useState<{file:File;lines:ReturnType<typeof mapRows>}|null>(null);
+ const [authView,setAuthView]=useState<"form"|"reset">("form");
+ const [moreSection,setMoreSection]=useState<"Clients"|"Import"|"Workspace">("Clients");
+ const [orderSearch,setOrderSearch]=useState(""),[orderFilter,setOrderFilter]=useState("All"),[productSearch,setProductSearch]=useState("");
+ const [showOrderForm,setShowOrderForm]=useState(false),[showProductForm,setShowProductForm]=useState(false),[showClientForm,setShowClientForm]=useState(false),[showBoxForm,setShowBoxForm]=useState(false);
+ const [editingProductId,setEditingProductId]=useState<string|null>(null),[editingClientId,setEditingClientId]=useState<string|null>(null);
  const [tab,setTab]=useState("Dashboard"),[orders,setOrders]=useState<Order[]>([]),[clients,setClients]=useState<Client[]>([]),[products,setProducts]=useState<Product[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [clientForm,setClientForm]=useState({name:"",email:"",phone:"",notes:""}),[productForm,setProductForm]=useState({name:"",sku:"",barcode:"",isbn:"",description:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});
  const [orderForm,setOrderForm]=useState({order_number:"",client_id:"",notes:"",product_name:"",sku:"",barcode:"",isbn:"",quantity:"1"});
@@ -139,12 +144,12 @@ export default function Home(){
  const total=orders.length, pending=orders.filter(o=>!["ready_to_dispatch","dispatched","completed","cancelled"].includes(o.status)).length, ready=orders.filter(o=>o.status==="ready_to_dispatch").length, units=orders.reduce((n,o)=>n+(o.order_items||[]).reduce((m,i)=>m+Number(i.quantity_ordered||0),0),0);
  async function authSubmit(e:any){e.preventDefault();clearMsg();setBusy(true);try{if(authMode==="signup"){const {data,error}=await db().auth.signUp({email,password,options:{data:{full_name:fullName},emailRedirectTo:window.location.origin}});if(error)throw error;if(!data.session){setNotice("Account created. Check your email to confirm, then log in.");return;}}else{const {error}=await db().auth.signInWithPassword({email,password});if(error)throw error;}await init();}catch(e:any){setError(e.message);}finally{setBusy(false);}}
  async function createWorkspace(e:any){e.preventDefault();clearMsg();setBusy(true);try{const {data,error}=await db().rpc("create_workspace",{workspace_name:orgName});if(error)throw error;setOrg(data);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
- async function addClient(e:any){e.preventDefault();if(!org)return;clearMsg();setBusy(true);try{const {error}=await db().from("clients").insert({organization_id:org,...clientForm});if(error)throw error;setClientForm({name:"",email:"",phone:"",notes:""});setNotice("Client saved.");await load(org);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
+ async function addClient(e:any){e.preventDefault();if(!org)return;clearMsg();setBusy(true);try{if(editingClientId){const {error}=await db().from("clients").update(clientForm).eq("id",editingClientId).eq("organization_id",org);if(error)throw error;setNotice("Client updated.");}else{const {error}=await db().from("clients").insert({organization_id:org,...clientForm});if(error)throw error;setNotice("Client saved.");}setClientForm({name:"",email:"",phone:"",notes:""});setEditingClientId(null);setShowClientForm(false);await load(org);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
  async function removeClient(id:string){if(!org||!confirm("Delete this client? Orders linked to it may prevent deletion."))return;try{const {error}=await db().from("clients").delete().eq("id",id).eq("organization_id",org);if(error)throw error;await load(org);}catch(e:any){setError(e.message);}}
- async function editClient(c:Client){if(!org)return;const name=prompt("Client name",c.name);if(name===null)return;if(!name.trim()){setError("Client name is required.");return;}const emailValue=prompt("Client email",c.email||"");if(emailValue===null)return;const phone=prompt("Client phone",c.phone||"");if(phone===null)return;const notes=prompt("Client notes",c.notes||"");if(notes===null)return;try{const {error}=await db().from("clients").update({name:name.trim(),email:emailValue.trim()||null,phone:phone.trim()||null,notes:notes.trim()||null}).eq("id",c.id).eq("organization_id",org);if(error)throw error;setNotice("Client updated.");await load(org);}catch(e:any){setError(e.message);}}
- async function addProduct(e:any){e.preventDefault();if(!org)return;clearMsg();setBusy(true);try{const val=(s:string)=>s.trim()===""?null:Number(s);const {error}=await db().from("products").insert({organization_id:org,name:productForm.name,sku:productForm.sku||null,barcode:productForm.barcode||null,isbn:productForm.isbn||null,description:productForm.description||null,length_mm:val(productForm.length_mm),width_mm:val(productForm.width_mm),height_mm:val(productForm.height_mm),weight_g:val(productForm.weight_g)});if(error)throw error;setProductForm({name:"",sku:"",barcode:"",isbn:"",description:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});setNotice("Product saved.");await load(org);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
+ async function editClient(c:Client){setClientForm({name:c.name,email:c.email||"",phone:c.phone||"",notes:c.notes||""});setEditingClientId(c.id);setShowClientForm(true);setMoreSection("Clients");}
+ async function addProduct(e:any){e.preventDefault();if(!org)return;clearMsg();setBusy(true);try{const val=(s:string)=>s.trim()===""?null:Number(s);const payload={organization_id:org,name:productForm.name,sku:productForm.sku||null,barcode:productForm.barcode||null,isbn:productForm.isbn||null,description:productForm.description||null,length_mm:val(productForm.length_mm),width_mm:val(productForm.width_mm),height_mm:val(productForm.height_mm),weight_g:val(productForm.weight_g)};if(editingProductId){const {error}=await db().from("products").update(payload).eq("id",editingProductId).eq("organization_id",org);if(error)throw error;setNotice("Product updated.");}else{const {error}=await db().from("products").insert(payload);if(error)throw error;setNotice("Product saved.");}setProductForm({name:"",sku:"",barcode:"",isbn:"",description:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});setEditingProductId(null);setShowProductForm(false);await load(org);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
  async function deleteProduct(id:string){if(!org||!confirm("Delete this product?"))return;try{const {error}=await db().from("products").delete().eq("id",id).eq("organization_id",org);if(error)throw error;await load(org);}catch(e:any){setError(e.message);}}
- async function editProduct(p:Product){if(!org)return;const name=prompt("Product name",p.name);if(name===null)return;if(!name.trim()){setError("Product name is required.");return;}const sku=prompt("SKU",p.sku||"");if(sku===null)return;const barcode=prompt("Barcode",p.barcode||"");if(barcode===null)return;const isbn=prompt("ISBN",p.isbn||"");if(isbn===null)return;const description=prompt("Description",p.description||"");if(description===null)return;const num=(label:string,v:number|null)=>{const x=prompt(label,v===null?"":String(v));if(x===null)return undefined;if(!x.trim())return null;const n=Number(x);if(!Number.isFinite(n)||n<0)throw new Error(label+" must be a non-negative number");return n;};try{const length_mm=num("Length (mm)",p.length_mm),width_mm=num("Width (mm)",p.width_mm),height_mm=num("Height (mm)",p.height_mm),weight_g=num("Weight (g)",p.weight_g);if([length_mm,width_mm,height_mm,weight_g].some(x=>x===undefined))return;const {error}=await db().from("products").update({name:name.trim(),sku:sku.trim()||null,barcode:barcode.trim()||null,isbn:isbn.trim()||null,description:description.trim()||null,length_mm,width_mm,height_mm,weight_g}).eq("id",p.id).eq("organization_id",org);if(error)throw error;setNotice("Product updated.");await load(org);}catch(e:any){setError(e.message);}}
+ async function editProduct(p:Product){setProductForm({name:p.name,sku:p.sku||"",barcode:p.barcode||"",isbn:p.isbn||"",description:p.description||"",length_mm:p.length_mm===null?"":String(p.length_mm),width_mm:p.width_mm===null?"":String(p.width_mm),height_mm:p.height_mm===null?"":String(p.height_mm),weight_g:p.weight_g===null?"":String(p.weight_g)});setEditingProductId(p.id);setShowProductForm(true);setTab("Products");}
  async function importProducts(e:any){const file=e.target.files?.[0];if(!file||!org)return;clearMsg();setBusy(true);try{if(!/\.(xlsx|xls|csv)$/i.test(file.name))throw new Error("Please choose an XLSX, XLS or CSV product file.");const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});const ws=wb.Sheets[wb.SheetNames[0]];const raw=XLSX.utils.sheet_to_json(ws,{defval:""}) as Row[];const records=raw.map(r=>{const keys=Object.keys(r);const get=(aliases:string[])=>{const key=keys.find(k=>aliases.includes(norm(k)));return key?r[key]:null;};const name=String(get(["product","productname","item","itemname","description","title","productdescription"])||"").trim();const numeric=(aliases:string[])=>{const v=get(aliases);if(v===null||v==="")return null;const n=Number(v);return Number.isFinite(n)&&n>=0?n:null;};return {organization_id:org,name,sku:String(get(["sku","itemcode","productcode","code","stockcode"])||"").trim()||null,barcode:String(get(["barcode","ean","upc","gtin"])||"").trim()||null,isbn:String(get(["isbn","isbn13","isbn10"])||"").trim()||null,description:String(get(["description","productdescription"])||"").trim()||null,length_mm:numeric(["lengthmm","length"]),width_mm:numeric(["widthmm","width"]),height_mm:numeric(["heightmm","height"]),weight_g:numeric(["weightg","weight","grams"]) };}).filter(p=>p.name);if(!records.length)throw new Error("No product names found. Include a Product or Product Name column.");const {error}=await db().from("products").insert(records);if(error)throw error;setNotice("Imported "+records.length+" products.");await load(org);}catch(e:any){setError(e.message||"Product import failed.");}finally{setBusy(false);e.target.value="";}}
  async function addOrder(e:any){e.preventDefault();if(!org)return;clearMsg();setBusy(true);try{const linkedProduct=matchingCatalogProduct(products,{product_name:orderForm.product_name,sku:orderForm.sku,barcode:orderForm.barcode,isbn:orderForm.isbn});const {data:o,error}=await db().from("orders").insert({organization_id:org,order_number:orderForm.order_number,client_id:orderForm.client_id||null,notes:orderForm.notes||null,created_by:client.id,status:"new"}).select("id").single();if(error)throw error;const {error:ie}=await db().from("order_items").insert([{organization_id:org,order_id:o.id,product_id:linkedProduct?.id||null,product_name:orderForm.product_name,sku:orderForm.sku||linkedProduct?.sku||null,barcode:orderForm.barcode||linkedProduct?.barcode||null,isbn:orderForm.isbn||linkedProduct?.isbn||null,quantity_ordered:Number(orderForm.quantity)}]);if(ie)throw ie;setOrderForm({order_number:"",client_id:"",notes:"",product_name:"",sku:"",barcode:"",isbn:"",quantity:"1"});setNotice("Order created.");await load(org);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
  async function saveImportedOrder(file:File,lines:ReturnType<typeof mapRows>){if(!org||!client)throw new Error("Workspace session expired. Please sign in again.");const orderNo=file.name.replace(/\.[^.]+$/,"").slice(0,80)+"-"+Date.now().toString().slice(-5);const storagePath=org+"/"+Date.now()+"-"+file.name.replace(/[^a-zA-Z0-9._-]/g,"_");const {error:upErr}=await db().storage.from("warehouse-imports").upload(storagePath,file,{contentType:file.type||"application/octet-stream",upsert:false});if(upErr)throw new Error("File upload failed: "+upErr.message);const {data:o,error:oe}=await db().from("orders").insert({organization_id:org,order_number:orderNo,status:"imported",source_file_path:storagePath,created_by:client.id}).select("id").single();if(oe)throw oe;const {error:jobErr}=await db().from("import_jobs").insert({organization_id:org,file_path:storagePath,file_name:file.name,mime_type:file.type||null,status:"completed",uploaded_by:client.id});if(jobErr)throw jobErr;const payload=lines.map(x=>{const product=matchingCatalogProduct(products,x);return {...x,product_id:product?.id||null,sku:x.sku||product?.sku||null,barcode:x.barcode||product?.barcode||null,isbn:x.isbn||product?.isbn||null,organization_id:org,order_id:o.id};});const {error:liErr}=await db().from("order_items").insert(payload);if(liErr)throw liErr;setNotice("Imported "+lines.length+" item lines into order "+orderNo+".");await load(org);}
@@ -178,6 +183,7 @@ export default function Home(){
    scanLockRef.current=false;setScanBusy(false);window.setTimeout(()=>scanInputRef.current?.focus(),0);
   }
  },[org,selected,allItems,products,load]);
+ async function quickScanItem(item:any){const code=item.barcode||item.sku||item.isbn;if(!code){setScanMsg("This order line has no SKU, barcode or ISBN. Scan another identifier or enter it manually.");return;}await processScan(code);}
  function handleScanInput(value:string){
   setScanCode(value);
   if(scanTimerRef.current)window.clearTimeout(scanTimerRef.current);
@@ -216,19 +222,307 @@ export default function Home(){
  async function allocate(boxId:string,itemId:string){if(!selected||!org)return;const qty=Number(alloc[boxId+itemId]||0);if(!Number.isInteger(qty)||qty<1){setError("Enter a positive whole-number quantity.");return;}clearMsg();try{const {error}=await db().rpc("allocate_warehouse_box_item",{box_uuid:boxId,item_uuid:itemId,add_quantity:qty});if(error)throw error;setAlloc({...alloc,[boxId+itemId]:""});await refreshBoxes(selected.id);await load(org);setNotice("Quantity allocated to box.");}catch(e:any){setError(e.message);}}
  async function markReady(){if(!selected||!org)return;try{const {error}=await db().rpc("mark_warehouse_order_ready",{order_uuid:selected.id});if(error)throw error;await refreshBoxes(selected.id);await load(org);setNotice("Order marked ready to dispatch. All boxes have been sealed.");}catch(e:any){setError(e.message);}}
  async function signOut(){await db().auth.signOut();setClient(null);setOrg(null);}
- if(!client)return <main className="shell"><div className="panel auth"><div className="brand"><div className="logo">W</div>Warehouse Pro</div><p className="muted">Fast, accurate order fulfilment.</p><h1>{authMode==="login"?"Welcome back":"Create your account"}</h1>{error&&<div className="error">{error}</div>}{notice&&<div className="success">{notice}</div>}<form onSubmit={authSubmit} className="field">{authMode==="signup"&&<><label>Full name</label><input value={fullName} onChange={e=>setFullName(e.target.value)} required/></>}<label>Email</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength={8} required/><button className="btn" disabled={busy}>{busy?"Please wait…":authMode==="login"?"Log in":"Sign up"}</button></form><div className="divider"/><button className="btn ghost" onClick={()=>{setAuthMode(authMode==="login"?"signup":"login");clearMsg();}}>{authMode==="login"?"Create a new account":"Already have an account? Log in"}</button><button className="btn ghost" style={{marginTop:8,width:"100%"}} onClick={async()=>{const {error}=await db().auth.resetPasswordForEmail(email,{redirectTo:location.origin});if(error)setError(error.message);else setNotice("Password reset email sent if the account exists.");}}>Forgot password?</button></div></main>;
- if(!org)return <main className="shell"><div className="panel auth"><div className="brand"><div className="logo">W</div>Warehouse Pro</div><h1>Set up your workspace</h1><p className="muted">Create the warehouse workspace linked to your account.</p>{error&&<div className="error">{error}</div>}<form onSubmit={createWorkspace} className="field"><label>Workspace name</label><input value={orgName} onChange={e=>setOrgName(e.target.value)} minLength={2} maxLength={160} placeholder="My Warehouse" required/><button className="btn" disabled={busy}>{busy?"Creating…":"Create workspace"}</button></form><button className="btn ghost" style={{marginTop:10}} onClick={signOut}>Sign out</button></div></main>;
- const nav=["Dashboard","Orders","Import","Pick & Pack","Products","Clients"];
- return <main className="shell"><header className="top"><div className="brand"><div className="logo">W</div><div>Warehouse Pro<div className="small" style={{fontWeight:500}}>{orgName}</div></div></div><div className="row"><span className="small">{client.email}</span><button className="btn ghost" onClick={signOut}>Sign out</button></div></header>
- <div className="layout"><aside className="nav">{nav.map(n=><button key={n} className={tab===n?"active":""} onClick={()=>setTab(n)}>{n}</button>)}</aside><section className="content">
- {error&&<div className="error">{error}<button style={{float:"right",background:"transparent",color:"inherit"}} onClick={()=>setError("")}>×</button></div>}{notice&&<div className="success">{notice}<button style={{float:"right",background:"transparent",color:"inherit"}} onClick={()=>setNotice("")}>×</button></div>}
- {tab==="Dashboard"&&<><div className="heading"><div><h1>Dashboard</h1><div className="muted">Warehouse operations at a glance</div></div><button className="btn" onClick={()=>setTab("Import")}>＋ Import order</button></div><div className="stats"><div className="stat"><span className="muted">Total orders</span><strong>{total}</strong></div><div className="stat"><span className="muted">In progress</span><strong>{pending}</strong></div><div className="stat"><span className="muted">Ready to dispatch</span><strong>{ready}</strong></div><div className="stat"><span className="muted">Units ordered</span><strong>{units}</strong></div></div><div className="panel"><div className="heading"><div><h2>Recent orders</h2><span className="small">Latest activity</span></div><button className="btn secondary" onClick={()=>setTab("Orders")}>View all</button></div><OrdersTable orders={orders.slice(0,8)} onPack={id=>{chooseOrder(id);setTab("Pick & Pack");}}/></div></>}
- {tab==="Orders"&&<><div className="heading"><div><h1>Orders</h1><div className="muted">Create and manage fulfilment orders</div></div></div><div className="panel"><h3>Create order</h3><form onSubmit={addOrder} className="field"><div className="formgrid"><div className="field"><label>Order number *</label><input value={orderForm.order_number} onChange={e=>setOrderForm({...orderForm,order_number:e.target.value})} required/></div><div className="field"><label>Client</label><select value={orderForm.client_id} onChange={e=>setOrderForm({...orderForm,client_id:e.target.value})}><option value="">No client</option>{clients.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div><div className="field"><label>Product name *</label><input value={orderForm.product_name} onChange={e=>setOrderForm({...orderForm,product_name:e.target.value})} required/></div><div className="field"><label>Quantity *</label><input type="number" min="1" step="1" value={orderForm.quantity} onChange={e=>setOrderForm({...orderForm,quantity:e.target.value})} required/></div><div className="field"><label>SKU</label><input value={orderForm.sku} onChange={e=>setOrderForm({...orderForm,sku:e.target.value})}/></div><div className="field"><label>Barcode</label><input value={orderForm.barcode} onChange={e=>setOrderForm({...orderForm,barcode:e.target.value})}/></div><div className="field"><label>ISBN</label><input value={orderForm.isbn} onChange={e=>setOrderForm({...orderForm,isbn:e.target.value})}/></div><div className="field"><label>Notes</label><input value={orderForm.notes} onChange={e=>setOrderForm({...orderForm,notes:e.target.value})}/></div></div><button className="btn" disabled={busy}>Create order</button></form></div><div className="panel"><OrdersTable orders={orders} onPack={id=>{chooseOrder(id);setTab("Pick & Pack");}}/></div></>}
- {tab==="Import"&&<><div className="heading"><div><h1>Import orders</h1><div className="muted">Upload Excel, CSV or PDF source documents</div></div></div><div className="panel"><div className="filebox"><h3>Upload client file</h3><p className="muted">Supported: .xlsx, .xls, .csv, .pdf. PDFs are extracted into an editable review table before saving. Original file is stored in the private warehouse-imports bucket.</p><input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.pdf" onChange={importFile}/><p className="small">Recommended spreadsheet columns: Product, SKU, Barcode, ISBN, Quantity.</p></div><p className="small">PDF text/table extraction uses column positions and recognised Product/Item plus Quantity headers. Every PDF is held for manual review before any order is created.</p></div>{pdfReview&&<div className="panel"><div className="heading"><div><h3>Review PDF extraction</h3><p className="small">{pdfReview.file.name} · {pdfReview.lines.length} extracted lines. Compare with your PDF before confirming.</p></div><button className="btn secondary" onClick={()=>setPdfReview(null)} disabled={busy}>Cancel</button></div><div className="tablewrap"><table><thead><tr><th>Product</th><th>SKU</th><th>Barcode</th><th>ISBN</th><th>Quantity</th></tr></thead><tbody>{pdfReview.lines.map((line,i)=><tr key={i}><td><input value={line.product_name} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,product_name:e.target.value}:x)})}/></td><td><input value={line.sku||""} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,sku:e.target.value||null}:x)})}/></td><td><input value={line.barcode||""} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,barcode:e.target.value||null}:x)})}/></td><td><input value={line.isbn||""} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,isbn:e.target.value||null}:x)})}/></td><td><input type="number" min="1" step="1" value={line.quantity_ordered} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,quantity_ordered:Number(e.target.value)}:x)})}/></td></tr>)}</tbody></table></div><button className="btn" onClick={confirmPdfImport} disabled={busy||!pdfReview.lines.length||pdfReview.lines.some(x=>!x.product_name.trim()||!Number.isInteger(x.quantity_ordered)||x.quantity_ordered<1)}>Confirm and create order</button></div>}<div className="panel"><h3>Imported orders</h3><OrdersTable orders={orders.filter(o=>o.status==="imported")} onPack={id=>{chooseOrder(id);setTab("Pick & Pack");}}/></div></>}
- {tab==="Products"&&<><div className="heading"><div><h1>Products</h1><div className="muted">Manage SKU, barcode, ISBN and package dimensions</div></div></div><div className="panel"><div className="heading"><h3>Add product</h3><label className="btn secondary">Import XLSX / CSV<input type="file" accept=".xlsx,.xls,.csv" onChange={importProducts} hidden/></label></div><form onSubmit={addProduct} className="field"><div className="formgrid">{Object.entries(productForm).map(([k,v])=><div className="field" key={k}><label>{k.replace("_"," ").replace(/\b\w/g,x=>x.toUpperCase())}</label><input value={v} type={["length_mm","width_mm","height_mm","weight_g"].includes(k)?"number":"text"} min="0" onChange={e=>setProductForm({...productForm,[k]:e.target.value})} required={k==="name"}/></div>)}</div><button className="btn" disabled={busy}>Save product</button></form></div><div className="panel"><div className="tablewrap"><table><thead><tr><th>Product</th><th>SKU</th><th>Barcode / ISBN</th><th>Dimensions (mm)</th><th>Weight (g)</th><th></th></tr></thead><tbody>{products.map(p=><tr key={p.id}><td><strong>{p.name}</strong><div className="small">{p.description}</div></td><td>{p.sku||"—"}</td><td>{p.barcode||p.isbn||"—"}</td><td>{[p.length_mm,p.width_mm,p.height_mm].map(x=>x??"—").join(" × ")}</td><td>{p.weight_g??"—"}</td><td><div className="row"><button className="btn secondary" onClick={()=>editProduct(p)}>Edit</button><button className="btn danger" onClick={()=>deleteProduct(p.id)}>Delete</button></div></td></tr>)}</tbody></table>{!products.length&&<div className="empty">No products yet.</div>}</div></div></>}
- {tab==="Clients"&&<><div className="heading"><div><h1>Clients</h1><div className="muted">Manage customer accounts and contacts</div></div></div><div className="panel"><h3>Add client</h3><form onSubmit={addClient} className="field"><div className="formgrid"><div className="field"><label>Name *</label><input value={clientForm.name} onChange={e=>setClientForm({...clientForm,name:e.target.value})} required/></div><div className="field"><label>Email</label><input type="email" value={clientForm.email} onChange={e=>setClientForm({...clientForm,email:e.target.value})}/></div><div className="field"><label>Phone</label><input value={clientForm.phone} onChange={e=>setClientForm({...clientForm,phone:e.target.value})}/></div><div className="field"><label>Notes</label><input value={clientForm.notes} onChange={e=>setClientForm({...clientForm,notes:e.target.value})}/></div></div><button className="btn" disabled={busy}>Save client</button></form></div><div className="panel"><div className="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Notes</th><th></th></tr></thead><tbody>{clients.map(c=><tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.email||"—"}</td><td>{c.phone||"—"}</td><td>{c.notes||"—"}</td><td><div className="row"><button className="btn secondary" onClick={()=>editClient(c)}>Edit</button><button className="btn danger" onClick={()=>removeClient(c.id)}>Delete</button></div></td></tr>)}</tbody></table>{!clients.length&&<div className="empty">No clients yet.</div>}</div></div></>}
- {tab==="Pick & Pack"&&<><div className="heading"><div><h1>Pick & Pack</h1><div className="muted">Scan items, then allocate them across multiple boxes</div></div></div><div className="panel"><div className="field"><label>Select order</label><select value={selectedOrder} onChange={e=>chooseOrder(e.target.value)}><option value="">Choose an order…</option>{orders.filter(o=>!["dispatched","completed","cancelled"].includes(o.status)).map(o=><option key={o.id} value={o.id}>{o.order_number} · {o.status}</option>)}</select></div></div>{selected&&<><div className="panel"><div className="row"><div className="grow"><h3 style={{margin:"0 0 4px"}}>{selected.order_number}</h3><span className="pill">{selected.status}</span></div><button className="btn secondary" onClick={markReady}>Mark ready to dispatch</button></div><div className="scanner-panel"><form onSubmit={scan} className="row scan-form"><input ref={scanInputRef} className="scaninput grow" autoComplete="off" placeholder="Scan barcode or type SKU / EAN / ISBN…" value={scanCode} onChange={e=>handleScanInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void scan(e);}}}/><button className="btn" disabled={scanBusy||!scanCode.trim()}>{scanBusy?"Checking…":"Record scan"}</button></form><div className="row scanner-actions"><button type="button" className="btn secondary" onClick={cameraActive?stopCameraScan:startCameraScan}>{cameraActive?"Stop camera":"Use camera scanner"}</button><span className="small">USB / Bluetooth scanner works as keyboard input. Press Enter or let the scan finish automatically.</span></div><video ref={videoRef} className={cameraActive?"camera-preview active":"camera-preview"} muted playsInline autoPlay />{cameraError&&<div className="error scanner-message">{cameraError}</div>}{scanMsg&&<div className={scanMsg.includes("accepted")?"success scanner-message":"error scanner-message"}>{scanMsg}</div>}</div><div className="tablewrap"><table><thead><tr><th>Item</th><th>Code</th><th>Scanned / Required</th><th>Progress</th></tr></thead><tbody>{allItems.map(i=><tr key={i.id}><td><strong>{i.product_name}</strong></td><td>{[i.sku,i.barcode,i.isbn].filter(Boolean).join(" · ")||"—"}</td><td>{i.quantity_scanned} / {i.quantity_ordered}</td><td><div className="progress"><span style={{width:Math.min(100,100*i.quantity_scanned/i.quantity_ordered)+"%"}}/></div></td></tr>)}</tbody></table></div></div><div className="panel"><h3>Create a box</h3><form onSubmit={createBox} className="field"><div className="formgrid">{Object.entries(boxForm).map(([k,v])=><div className="field" key={k}><label>{k.replace("_"," ").toUpperCase()}</label><input value={v} type={k==="box_number"?"text":"number"} min="0" onChange={e=>setBoxForm({...boxForm,[k]:e.target.value})} required={k==="box_number"}/></div>)}</div><button className="btn" disabled={busy}>＋ Add box</button></form></div><div className="panel"><h3>Boxes ({boxes.length})</h3>{boxes.map(b=><div className="panel box-panel" key={b.id}><div className="row"><strong>Box {b.box_number}</strong><span className="pill">{b.status}</span><span className="small">{[b.length_mm,b.width_mm,b.height_mm].filter(Boolean).join(" × ")||"Dimensions not set"} mm · {b.weight_g??"—"} g</span></div><div className="tablewrap"><table><thead><tr><th>Item</th><th>Scanned</th><th>Pack qty</th><th></th></tr></thead><tbody>{allItems.map(i=>{const already=boxes.reduce((n,bb)=>n+(bb.box_items||[]).filter((x:any)=>x.order_item_id===i.id).reduce((m:number,x:any)=>m+Number(x.quantity),0),0);const inThis=(b.box_items||[]).filter((x:any)=>x.order_item_id===i.id).reduce((m:number,x:any)=>m+Number(x.quantity),0);return <tr key={i.id}><td>{i.product_name}<div className="small">Packed total {already} / {i.quantity_scanned}</div></td><td>{i.quantity_scanned}</td><td>{inThis}</td><td><div className="row"><input style={{width:85}} type="number" min="1" placeholder="Qty" value={alloc[b.id+i.id]||""} onChange={e=>setAlloc({...alloc,[b.id+i.id]:e.target.value})}/><button className="btn secondary" onClick={()=>allocate(b.id,i.id)}>Pack</button></div></td></tr>})}</tbody></table></div></div>)}{!boxes.length&&<div className="empty">Create the first box to start packing.</div>}</div></>}</>}
- <div className="small right">{busy?"Working…":"Data synced with your warehouse workspace"} · Warehouse Pro</div>
- </section></div></main>;
+ const filteredOrders=orders.filter(o=>{
+  const query=orderSearch.trim().toLowerCase();
+  const matchesQuery=!query||o.order_number.toLowerCase().includes(query)||(o.clients?.name||"").toLowerCase().includes(query);
+  const matchesFilter=orderFilter==="All"
+   ||(orderFilter==="Imported"&&o.status==="imported")
+   ||(orderFilter==="In progress"&&["picking","packing","new"].includes(o.status))
+   ||(orderFilter==="Ready"&&o.status==="ready_to_dispatch");
+  return matchesQuery&&matchesFilter;
+ });
+ const filteredProducts=products.filter(p=>!productSearch.trim()||p.name.toLowerCase().includes(productSearch.trim().toLowerCase())||String(p.sku||"").toLowerCase().includes(productSearch.trim().toLowerCase())||String(p.barcode||"").includes(productSearch.trim()));
+ const importedOrders=orders.filter(o=>o.status==="imported");
+ const totalOrdered=allItems.reduce((n,i)=>n+Number(i.quantity_ordered||0),0);
+ const totalScanned=allItems.reduce((n,i)=>n+Number(i.quantity_scanned||0),0);
+ const totalPacked=boxes.reduce((n,b)=>n+(b.box_items||[]).reduce((m:number,x:any)=>m+Number(x.quantity||0),0),0);
+ const scanPercent=totalOrdered?Math.min(100,Math.round(totalScanned*100/totalOrdered)):0;
+ const packPercent=totalOrdered?Math.min(100,Math.round(totalPacked*100/totalOrdered)):0;
+ const allScanned=totalOrdered>0&&totalScanned===totalOrdered;
+ const canDispatch=allScanned&&totalPacked===totalOrdered&&boxes.length>0;
+ const statusLabel=(status:string)=>status==="ready_to_dispatch"?"Ready to dispatch":status.replaceAll("_"," ");
+ const pageTitle=tab==="Packing & Dispatch"?"Pack & Dispatch":tab==="Pick & Pack"?"Pick & Pack":tab==="Dashboard"?"Dashboard":tab;
+ if(!client)return <main className="mobile-auth-shell">
+  <header className="auth-brand"><div className="brand-mark">W</div><div><strong>Warehouse Pro</strong><span>Mobile fulfilment &amp; barcode WMS</span></div></header>
+  <div className="auth-content">
+   <div className="auth-tabs">
+    <button className={authView==="form"&&authMode==="login"?"active":""} onClick={()=>{setAuthView("form");setAuthMode("login");clearMsg();}}>Sign in</button>
+    <button className={authView==="form"&&authMode==="signup"?"active":""} onClick={()=>{setAuthView("form");setAuthMode("signup");clearMsg();}}>Sign up</button>
+    <button className={authView==="reset"?"active":""} onClick={()=>{setAuthView("reset");clearMsg();}}>Reset</button>
+   </div>
+   {error&&<div className="app-alert error">{error}</div>}{notice&&<div className="app-alert success">{notice}</div>}
+   {authView==="reset"?<section className="mobile-card auth-card">
+    <div className="eyebrow">ACCOUNT ACCESS</div><h1>Reset password</h1><p className="muted">We’ll send a secure reset link to your email address.</p>
+    <form onSubmit={async e=>{e.preventDefault();clearMsg();setBusy(true);try{const {error}=await db().auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});if(error)throw error;setNotice("Password reset email sent if the account exists.");}catch(err:any){setError(err.message);}finally{setBusy(false);}}} className="mobile-form">
+     <label>Account email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.com" required/></label>
+     <button className="primary-action" disabled={busy}>{busy?"Sending…":"Send reset link"}</button>
+    </form><button className="text-action" onClick={()=>{setAuthView("form");setAuthMode("login");clearMsg();}}>Back to sign in</button>
+   </section>:<section className="mobile-card auth-card">
+    <div className="eyebrow">{authMode==="login"?"WELCOME BACK":"GET STARTED"}</div><h1>{authMode==="login"?"Sign in to workspace":"Create your account"}</h1>
+    <p className="muted">{authMode==="login"?"Access orders, barcode scanning and dispatch.":"Set up your operator profile to start managing warehouse orders."}</p>
+    <form onSubmit={authSubmit} className="mobile-form">
+     {authMode==="signup"&&<label>Full name<input value={fullName} onChange={e=>setFullName(e.target.value)} placeholder="Your full name" autoComplete="name" required/></label>}
+     <label>Work email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.com" autoComplete="email" required/></label>
+     <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters" autoComplete={authMode==="login"?"current-password":"new-password"} minLength={8} required/></label>
+     {authMode==="login"&&<button type="button" className="inline-link align-end" onClick={()=>{setAuthView("reset");clearMsg();}}>Forgot password?</button>}
+     <button className="primary-action" disabled={busy}>{busy?"Please wait…":authMode==="login"?"Sign in":"Create account"}</button>
+    </form>
+    <div className="auth-switch"><span>{authMode==="login"?"New to Warehouse Pro?":"Already have an account?"}</span><button className="inline-link" onClick={()=>{setAuthMode(authMode==="login"?"signup":"login");clearMsg();}}>{authMode==="login"?"Create account":"Sign in"}</button></div>
+   </section>}
+  </div>
+  <footer className="auth-footer"><span>Warehouse Pro · Mobile WMS</span><span>Secure workspace access</span></footer>
+ </main>;
+ if(!org)return <main className="mobile-auth-shell">
+  <header className="auth-brand"><div className="brand-mark">W</div><div><strong>Warehouse Pro</strong><span>Workspace setup</span></div></header>
+  <section className="mobile-card auth-card workspace-card">
+   <div className="eyebrow">ONE LAST STEP</div><h1>Create your workspace</h1><p className="muted">Name your warehouse facility to sync orders, products and packing activity.</p>
+   {error&&<div className="app-alert error">{error}</div>}
+   <form onSubmit={createWorkspace} className="mobile-form">
+    <label>Workspace name<input value={orgName} onChange={e=>setOrgName(e.target.value)} minLength={2} maxLength={160} placeholder="My Warehouse" required/></label>
+    <div className="settings-preview"><span>Default unit system</span><strong>Metric <small>mm / g</small></strong></div>
+    <button className="primary-action" disabled={busy}>{busy?"Creating workspace…":"Launch Warehouse Pro"}</button>
+   </form>
+   <button className="text-action" onClick={signOut}>Sign out</button>
+  </section>
+ </main>;
+
+ return <div className="mobile-app-shell">
+  <header className="mobile-header">
+   <div className="mobile-brand">
+    {tab==="Packing & Dispatch"?<button className="header-icon" aria-label="Back to picking" onClick={()=>setTab("Pick & Pack")}><AppIcon name="back"/></button>:<div className="brand-mark small-mark">W</div>}
+    <div><strong>{pageTitle}</strong><span>{orgName||"Warehouse workspace"}</span></div>
+   </div>
+   <div className="header-actions">
+    {tab==="Orders"&&<button className="header-icon" aria-label="Create order" onClick={()=>setShowOrderForm(v=>!v)}><AppIcon name="plus"/></button>}
+    {tab==="Products"&&<button className="header-icon" aria-label="Add product" onClick={()=>{setEditingProductId(null);setProductForm({name:"",sku:"",barcode:"",isbn:"",description:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});setShowProductForm(v=>!v);}}><AppIcon name="plus"/></button>}
+    {tab==="More"&&<button className="header-icon" aria-label="Sign out" onClick={signOut}><AppIcon name="logout"/></button>}
+   </div>
+  </header>
+  <main className="mobile-main">
+   {error&&<div className="app-alert error" role="alert"><span>{error}</span><button onClick={()=>setError("")} aria-label="Dismiss error">×</button></div>}
+   {notice&&<div className="app-alert success" role="status"><span>{notice}</span><button onClick={()=>setNotice("")} aria-label="Dismiss notice">×</button></div>}
+
+   {tab==="Dashboard"&&<>
+    <section className="welcome-block"><div className="eyebrow">WAREHOUSE OVERVIEW</div><h1>Good to see you</h1><p>Here’s what’s happening in your warehouse today.</p></section>
+    <section className="metric-grid">
+     <article className="metric-card"><div className="metric-top"><span>Total orders</span><AppIcon name="orders"/></div><strong>{total}</strong><small>All workspace orders</small></article>
+     <article className="metric-card"><div className="metric-top"><span>In progress</span><AppIcon name="activity"/></div><strong>{pending}</strong><small>Picking and packing</small></article>
+     <article className="metric-card"><div className="metric-top"><span>Ready to dispatch</span><AppIcon name="truck"/></div><strong>{ready}</strong><small>Awaiting collection</small></article>
+     <article className="metric-card"><div className="metric-top"><span>Units ordered</span><AppIcon name="box"/></div><strong>{units.toLocaleString()}</strong><small>Total across orders</small></article>
+    </section>
+    <section className="quick-actions">
+     <button className="quick-action-card" onClick={()=>setTab("Pick & Pack")}><span className="quick-icon"><AppIcon name="scan"/></span><span><strong>Start Pick &amp; Pack</strong><small>Scan items for an active order</small></span><AppIcon name="chevron"/></button>
+     <button className="quick-action-card" onClick={()=>{setTab("More");setMoreSection("Import");}}><span className="quick-icon"><AppIcon name="upload"/></span><span><strong>Import client order</strong><small>Upload XLSX, CSV or PDF manifest</small></span><AppIcon name="chevron"/></button>
+    </section>
+    <section className="section-block">
+     <div className="section-heading"><div><h2>Recent orders</h2><p>Latest workspace activity</p></div><button className="inline-link" onClick={()=>setTab("Orders")}>View all</button></div>
+     {orders.slice(0,3).map(o=><article className="order-card" key={o.id}>
+      <div className="order-card-top"><div><strong>{o.order_number}</strong><small>{o.clients?.name||"No client assigned"}</small></div><span className="status-pill">{statusLabel(o.status)}</span></div>
+      <div className="order-card-meta"><span>{(o.order_items||[]).length} items</span><span>{(o.order_items||[]).reduce((n,i)=>n+Number(i.quantity_ordered||0),0)} units</span></div>
+      <button className="card-action" onClick={()=>{chooseOrder(o.id);setTab("Pick & Pack");}}>Open order <AppIcon name="chevron"/></button>
+     </article>)}
+     {!orders.length&&<div className="empty-card">No orders yet. Import a client manifest or create your first order.</div>}
+    </section>
+   </>}
+
+   {tab==="Orders"&&<>
+    <section className="page-intro"><div><div className="eyebrow">FULFILMENT</div><h1>Orders</h1><p>Create and manage warehouse orders.</p></div><button className="compact-primary" onClick={()=>setShowOrderForm(v=>!v)}><AppIcon name="plus"/> New order</button></section>
+    {showOrderForm&&<section className="mobile-card form-card"><div className="section-heading"><div><h2>Create order</h2><p>Enter the first product line for this order.</p></div><button className="header-icon" onClick={()=>setShowOrderForm(false)} aria-label="Close form">×</button></div>
+     <form onSubmit={addOrder} className="mobile-form">
+      <label>Order number<input value={orderForm.order_number} onChange={e=>setOrderForm({...orderForm,order_number:e.target.value})} placeholder="e.g. WP-4821" required/></label>
+      <label>Client<select value={orderForm.client_id} onChange={e=>setOrderForm({...orderForm,client_id:e.target.value})}><option value="">No client</option>{clients.map(cl=><option key={cl.id} value={cl.id}>{cl.name}</option>)}</select></label>
+      <label>Product name<input value={orderForm.product_name} onChange={e=>setOrderForm({...orderForm,product_name:e.target.value})} required/></label>
+      <div className="field-row"><label>Quantity<input type="number" min="1" step="1" value={orderForm.quantity} onChange={e=>setOrderForm({...orderForm,quantity:e.target.value})} required/></label><label>SKU<input value={orderForm.sku} onChange={e=>setOrderForm({...orderForm,sku:e.target.value})}/></label></div>
+      <label>Barcode<input value={orderForm.barcode} onChange={e=>setOrderForm({...orderForm,barcode:e.target.value})}/></label>
+      <label>ISBN<input value={orderForm.isbn} onChange={e=>setOrderForm({...orderForm,isbn:e.target.value})}/></label>
+      <label>Notes<input value={orderForm.notes} onChange={e=>setOrderForm({...orderForm,notes:e.target.value})}/></label>
+      <div className="form-actions"><button type="button" className="secondary-action" onClick={()=>setShowOrderForm(false)}>Cancel</button><button className="primary-action" disabled={busy}>{busy?"Creating…":"Create order"}</button></div>
+     </form>
+    </section>}
+    <label className="search-box"><AppIcon name="search"/><input value={orderSearch} onChange={e=>setOrderSearch(e.target.value)} placeholder="Search order or client"/></label>
+    <div className="filter-row">{["All","Imported","In progress","Ready"].map(value=><button key={value} className={orderFilter===value?"filter-chip active":"filter-chip"} onClick={()=>setOrderFilter(value)}>{value} <span>{value==="All"?orders.length:value==="Imported"?orders.filter(o=>o.status==="imported").length:value==="In progress"?orders.filter(o=>["new","picking","packing"].includes(o.status)).length:ready}</span></button>)}</div>
+    {filteredOrders.map(o=><article className="order-card" key={o.id}>
+     <div className="order-card-top"><div><strong>{o.order_number}</strong><small>{o.clients?.name||"No client assigned"}</small></div><span className="status-pill">{statusLabel(o.status)}</span></div>
+     <div className="order-card-meta"><span>{(o.order_items||[]).length} product lines</span><span>{(o.order_items||[]).reduce((n,i)=>n+Number(i.quantity_ordered||0),0)} units</span><span>{new Date(o.created_at).toLocaleDateString()}</span></div>
+     <div className="card-button-row"><button className="secondary-action" onClick={()=>{chooseOrder(o.id);setTab("Pick & Pack");}}>Pick &amp; Pack</button><button className="text-action" onClick={()=>{chooseOrder(o.id);setTab("Packing & Dispatch");}}>Packing details</button></div>
+    </article>)}
+    {!filteredOrders.length&&<div className="empty-card">No matching orders found.</div>}
+   </>}
+
+   {tab==="More"&&<>
+    <section className="page-intro"><div><div className="eyebrow">WORKSPACE</div><h1>More</h1><p>Manage clients, imports and settings.</p></div></section>
+    <div className="segmented-tabs">
+     {(["Clients","Import","Workspace"] as const).map(value=><button key={value} className={moreSection===value?"active":""} onClick={()=>{setMoreSection(value);clearMsg();}}>{value}</button>)}
+    </div>
+    {moreSection==="Clients"&&<>
+     <div className="section-heading"><div><h2>Clients <span className="count-label">{clients.length}</span></h2><p>Customer accounts and contacts</p></div><button className="compact-primary" onClick={()=>{setClientForm({name:"",email:"",phone:"",notes:""});setEditingClientId(null);setShowClientForm(v=>!v);}}><AppIcon name="plus"/> Add client</button></div>
+     {showClientForm&&<section className="mobile-card form-card"><div className="section-heading"><div><h2>{editingClientId?"Edit client":"New client"}</h2><p>Contact information</p></div><button className="header-icon" onClick={()=>{setShowClientForm(false);setEditingClientId(null);}} aria-label="Close form">×</button></div>
+      <form onSubmit={addClient} className="mobile-form">
+       <label>Name<input value={clientForm.name} onChange={e=>setClientForm({...clientForm,name:e.target.value})} required/></label>
+       <label>Email<input type="email" value={clientForm.email} onChange={e=>setClientForm({...clientForm,email:e.target.value})}/></label>
+       <label>Phone<input value={clientForm.phone} onChange={e=>setClientForm({...clientForm,phone:e.target.value})}/></label>
+       <label>Notes<textarea rows={3} value={clientForm.notes} onChange={e=>setClientForm({...clientForm,notes:e.target.value})}/></label>
+       <div className="form-actions"><button type="button" className="secondary-action" onClick={()=>{setShowClientForm(false);setEditingClientId(null);}}>Cancel</button><button className="primary-action" disabled={busy}>{busy?"Saving…":editingClientId?"Save changes":"Save client"}</button></div>
+      </form>
+     </section>}
+     {clients.map(cl=><article className="client-card" key={cl.id}><div className="avatar-mark">{cl.name.slice(0,1).toUpperCase()}</div><div className="client-card-body"><strong>{cl.name}</strong><small>{[cl.email,cl.phone].filter(Boolean).join(" · ")||"No contact details"}</small>{cl.notes&&<p>{cl.notes}</p>}</div><div className="card-menu"><button onClick={()=>editClient(cl)} aria-label="Edit client">Edit</button><button onClick={()=>removeClient(cl.id)} aria-label="Delete client">Delete</button></div></article>)}
+     {!clients.length&&<div className="empty-card">No clients added yet.</div>}
+    </>}
+    {moreSection==="Import"&&<>
+     <section className="mobile-card upload-card">
+      <div className="upload-icon"><AppIcon name="upload"/></div><h2>Upload client order</h2><p>Choose an Excel, CSV or PDF manifest. You can review extracted PDF rows before saving.</p>
+      <label className="file-picker"><AppIcon name="file"/> Choose file<input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.pdf" onChange={importFile}/></label>
+      <small>Supported files: XLSX, XLS, CSV and text-based PDF</small>
+     </section>
+     {pdfReview&&<section className="mobile-card form-card"><div className="section-heading"><div><h2>Review extracted rows</h2><p>{pdfReview.file.name} · {pdfReview.lines.length} product lines</p></div><button className="header-icon" onClick={()=>setPdfReview(null)} disabled={busy} aria-label="Cancel review">×</button></div>
+      {pdfReview.lines.map((line,i)=><div className="review-line" key={i}>
+       <strong>Product line {i+1}</strong>
+       <label>Product<input value={line.product_name} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,product_name:e.target.value}:x)})}/></label>
+       <div className="field-row"><label>SKU<input value={line.sku||""} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,sku:e.target.value||null}:x)})}/></label><label>Quantity<input type="number" min="1" step="1" value={line.quantity_ordered} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,quantity_ordered:Number(e.target.value)}:x)})}/></label></div>
+       <label>Barcode<input value={line.barcode||""} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,barcode:e.target.value||null}:x)})}/></label>
+       <label>ISBN<input value={line.isbn||""} onChange={e=>setPdfReview({...pdfReview,lines:pdfReview.lines.map((x,j)=>j===i?{...x,isbn:e.target.value||null}:x)})}/></label>
+      </div>)}
+      <button className="primary-action" onClick={confirmPdfImport} disabled={busy||!pdfReview.lines.length||pdfReview.lines.some(x=>!x.product_name.trim()||!Number.isInteger(x.quantity_ordered)||x.quantity_ordered<1)}>{busy?"Importing…":"Confirm & create order"}</button>
+     </section>}
+     <section className="section-block"><div className="section-heading"><div><h2>Imported orders</h2><p>{importedOrders.length} imported manifests</p></div></div>
+      {importedOrders.map(o=><article className="order-card" key={o.id}><div className="order-card-top"><div><strong>{o.order_number}</strong><small>{o.clients?.name||"Imported client file"}</small></div><span className="status-pill">{statusLabel(o.status)}</span></div><div className="card-button-row"><button className="secondary-action" onClick={()=>{chooseOrder(o.id);setTab("Pick & Pack");}}>Start picking</button></div></article>)}
+      {!importedOrders.length&&<div className="empty-card">Imported orders will appear here after a file is processed.</div>}
+     </section>
+    </>}
+    {moreSection==="Workspace"&&<section className="mobile-card workspace-settings">
+     <div className="workspace-profile"><div className="profile-avatar">{(client.email||"W").slice(0,1).toUpperCase()}</div><div><strong>{client.email}</strong><small>Signed-in workspace member</small></div></div>
+     <div className="settings-row"><span>Active workspace</span><strong>{orgName||"Warehouse"}</strong></div>
+     <div className="settings-row"><span>Scanner input</span><strong>USB / Bluetooth keyboard mode</strong></div>
+     <div className="settings-row"><span>Units &amp; dimensions</span><strong>Metric · mm / g</strong></div>
+     <button className="secondary-action full-width" onClick={signOut}><AppIcon name="logout"/> Sign out</button>
+    </section>}
+   </>}
+
+   {tab==="Products"&&<>
+    <section className="page-intro"><div><div className="eyebrow">CATALOGUE</div><h1>Products</h1><p>Manage product identifiers and package dimensions.</p></div><button className="compact-primary" onClick={()=>{setEditingProductId(null);setProductForm({name:"",sku:"",barcode:"",isbn:"",description:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});setShowProductForm(v=>!v);}}><AppIcon name="plus"/> Add</button></section>
+    <div className="product-tools"><label className="search-box"><AppIcon name="search"/><input value={productSearch} onChange={e=>setProductSearch(e.target.value)} placeholder="Search products or SKU"/></label><label className="file-compact"><AppIcon name="upload"/> Import<input type="file" accept=".xlsx,.xls,.csv" onChange={importProducts}/></label></div>
+    {showProductForm&&<section className="mobile-card form-card"><div className="section-heading"><div><h2>{editingProductId?"Edit product":"Add product"}</h2><p>Product identification and package details</p></div><button className="header-icon" onClick={()=>{setShowProductForm(false);setEditingProductId(null);}} aria-label="Close form">×</button></div>
+     <form onSubmit={addProduct} className="mobile-form">
+      <label>Product name<input value={productForm.name} onChange={e=>setProductForm({...productForm,name:e.target.value})} required/></label>
+      <div className="field-row"><label>SKU<input value={productForm.sku} onChange={e=>setProductForm({...productForm,sku:e.target.value})}/></label><label>Barcode<input value={productForm.barcode} onChange={e=>setProductForm({...productForm,barcode:e.target.value})}/></label></div>
+      <label>ISBN<input value={productForm.isbn} onChange={e=>setProductForm({...productForm,isbn:e.target.value})}/></label>
+      <label>Description<textarea rows={2} value={productForm.description} onChange={e=>setProductForm({...productForm,description:e.target.value})}/></label>
+      <div className="field-row"><label>Length (mm)<input type="number" min="0" value={productForm.length_mm} onChange={e=>setProductForm({...productForm,length_mm:e.target.value})}/></label><label>Width (mm)<input type="number" min="0" value={productForm.width_mm} onChange={e=>setProductForm({...productForm,width_mm:e.target.value})}/></label></div>
+      <div className="field-row"><label>Height (mm)<input type="number" min="0" value={productForm.height_mm} onChange={e=>setProductForm({...productForm,height_mm:e.target.value})}/></label><label>Weight (g)<input type="number" min="0" value={productForm.weight_g} onChange={e=>setProductForm({...productForm,weight_g:e.target.value})}/></label></div>
+      <div className="form-actions"><button type="button" className="secondary-action" onClick={()=>{setShowProductForm(false);setEditingProductId(null);}}>Cancel</button><button className="primary-action" disabled={busy}>{busy?"Saving…":editingProductId?"Save changes":"Save product"}</button></div>
+     </form>
+    </section>}
+    {filteredProducts.map(p=><article className="product-card" key={p.id}>
+     <div className="product-card-head"><div className="product-symbol"><AppIcon name="box"/></div><div className="product-card-info"><strong>{p.name}</strong><small>{[p.sku,p.barcode,p.isbn].filter(Boolean).join(" · ")||"No SKU or barcode"}</small></div><button className="mini-action" onClick={()=>editProduct(p)}>Edit</button></div>
+     {p.description&&<p className="product-description">{p.description}</p>}
+     <div className="product-specs"><span>{[p.length_mm,p.width_mm,p.height_mm].every(v=>v!==null)?[p.length_mm,p.width_mm,p.height_mm].join(" × ")+" mm":"Dimensions not set"}</span><span>{p.weight_g===null?"Weight not set":p.weight_g+" g"}</span></div>
+     <button className="card-delete" onClick={()=>deleteProduct(p.id)}>Delete product</button>
+    </article>)}
+    {!filteredProducts.length&&<div className="empty-card">No products found. Add a product or import your catalogue.</div>}
+   </>}
+
+   {tab==="Pick & Pack"&&<>
+    <section className="page-intro"><div><div className="eyebrow">WAREHOUSE SCANNING</div><h1>Pick &amp; Pack</h1><p>Scan the items in your selected order.</p></div></section>
+    <section className="mobile-card">
+     <label className="field-label">Active order<select value={selectedOrder} onChange={e=>chooseOrder(e.target.value)}><option value="">Select an order…</option>{orders.filter(o=>!["dispatched","completed","cancelled"].includes(o.status)).map(o=><option key={o.id} value={o.id}>{o.order_number} · {statusLabel(o.status)}</option>)}</select></label>
+     {selected&&<div className="active-order-summary"><div><strong>{selected.order_number}</strong><small>{selected.clients?.name||"No client assigned"} · {statusLabel(selected.status)}</small></div><span>{totalScanned} / {totalOrdered} units</span></div>}
+    </section>
+    {selected?<><section className="mobile-card scanner-card">
+     <div className="section-heading"><div><h2>Scan barcode</h2><p>Use a hardware scanner or your phone camera.</p></div><span className="scan-live"><i/> Ready</span></div>
+     <form onSubmit={scan} className="mobile-form scan-mobile-form">
+      <input ref={scanInputRef} className="scan-entry" autoComplete="off" placeholder="Scan SKU, barcode or ISBN…" value={scanCode} onChange={e=>handleScanInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void scan(e);}}}/>
+      <button className="primary-action" disabled={scanBusy||!scanCode.trim()}>{scanBusy?"Checking…":"Record scan"}</button>
+     </form>
+     <div className="scanner-options"><button type="button" className="secondary-action" onClick={cameraActive?stopCameraScan:startCameraScan}><AppIcon name="camera"/>{cameraActive?"Stop camera":"Use camera scanner"}</button><small>USB / Bluetooth scanners work in keyboard mode.</small></div>
+     <video ref={videoRef} className={cameraActive?"camera-feed active":"camera-feed"} muted playsInline autoPlay/>
+     {cameraError&&<div className="app-alert error">{cameraError}</div>}
+     {scanMsg&&<div className={scanMsg.toLowerCase().includes("accepted")?"app-alert success":"app-alert error"}>{scanMsg}</div>}
+     <div className="scan-progress-meta"><span>Scanning progress</span><strong>{totalScanned} / {totalOrdered}</strong></div><div className="mobile-progress"><span style={{width:scanPercent+"%"}}/></div>
+    </section>
+    <section className="section-block"><div className="section-heading"><div><h2>Items to pick <span className="count-label">{allItems.length}</span></h2><p>{scanPercent}% completed</p></div><button className="text-action" onClick={()=>setTab("Packing & Dispatch")}>Packing <AppIcon name="chevron"/></button></div>
+     {allItems.map(item=>{const done=Number(item.quantity_scanned)>=Number(item.quantity_ordered);return <article className="pick-item-card" key={item.id}>
+      <div className="pick-item-main"><div className={done?"pick-item-check done":"pick-item-check"}>{done?<AppIcon name="check"/>:<AppIcon name="box"/>}</div><div className="pick-item-copy"><strong>{item.product_name}</strong><small>{[item.sku,item.barcode,item.isbn].filter(Boolean).join(" · ")||"No scan code assigned"}</small><div className="mobile-progress slim"><span style={{width:Math.min(100,100*Number(item.quantity_scanned)/Math.max(1,Number(item.quantity_ordered)))+"%"}}/></div></div></div>
+      <div className="pick-item-bottom"><span className="quantity-count">{item.quantity_scanned} <i>/</i> {item.quantity_ordered}</span><button className="quantity-add" disabled={done||scanBusy||![item.sku,item.barcode,item.isbn].some(Boolean)} onClick={()=>quickScanItem(item)}>+1 scan</button></div>
+     </article>;})}
+     {!allItems.length&&<div className="empty-card">This order has no product lines.</div>}
+    </section>
+    <button className="sticky-primary-action" onClick={()=>setTab("Packing & Dispatch")} disabled={!allItems.length}>Continue to packing <AppIcon name="chevron"/></button>
+    </>:<div className="empty-card">Select an active order to begin barcode scanning.</div>}
+   </>}
+
+   {tab==="Packing & Dispatch"&&<>
+    <section className="page-intro"><div><div className="eyebrow">FULFILMENT FINISHING</div><h1>Pack &amp; Dispatch</h1><p>{selected?.order_number||"Select an order from Pick & Pack."}</p></div></section>
+    {selected?<><section className="mobile-card readiness-card"><div className="section-heading"><div><h2>Dispatch readiness</h2><p>{canDispatch?"All checks complete":(allScanned?0:1)+(totalPacked===totalOrdered&&totalOrdered>0?0:1)+" checks pending"}</p></div><span className={canDispatch?"readiness-ready":"readiness-pending"}>{canDispatch?"Ready":"In progress"}</span></div>
+     <div className="readiness-row"><span className="readiness-icon"><AppIcon name={allScanned?"check":"scan"}/></span><div><strong>Barcode scanning</strong><small>{totalScanned} / {totalOrdered} units scanned</small></div><span className={allScanned?"check-state complete":"check-state"}>{allScanned?"Complete":"Pending"}</span></div>
+     <div className="mobile-progress"><span style={{width:scanPercent+"%"}}/></div>
+     <div className="readiness-row"><span className="readiness-icon"><AppIcon name={totalPacked===totalOrdered&&totalOrdered>0?"check":"box"}/></span><div><strong>Box allocation</strong><small>{totalPacked} / {totalOrdered} units packed</small></div><span className={totalPacked===totalOrdered&&totalOrdered>0?"check-state complete":"check-state"}>{totalPacked===totalOrdered&&totalOrdered>0?"Complete":"Pending"}</span></div>
+     <div className="mobile-progress"><span style={{width:packPercent+"%"}}/></div>
+    </section>
+    <section className="section-block"><div className="section-heading"><div><h2>Boxes <span className="count-label">{boxes.length}</span></h2><p>Create boxes and allocate scanned products.</p></div><button className="compact-primary" onClick={()=>setShowBoxForm(v=>!v)}><AppIcon name="plus"/> New box</button></div>
+     {showBoxForm&&<section className="mobile-card form-card"><div className="section-heading"><div><h2>Create a box</h2><p>Add its number, dimensions and weight.</p></div><button className="header-icon" onClick={()=>setShowBoxForm(false)} aria-label="Close form">×</button></div>
+      <form onSubmit={async e=>{await createBox(e);setShowBoxForm(false);}} className="mobile-form">
+       <label>Box number<input value={boxForm.box_number} onChange={e=>setBoxForm({...boxForm,box_number:e.target.value})} placeholder="BOX-01" required/></label>
+       <div className="field-row"><label>Length (mm)<input type="number" min="0" value={boxForm.length_mm} onChange={e=>setBoxForm({...boxForm,length_mm:e.target.value})}/></label><label>Width (mm)<input type="number" min="0" value={boxForm.width_mm} onChange={e=>setBoxForm({...boxForm,width_mm:e.target.value})}/></label></div>
+       <div className="field-row"><label>Height (mm)<input type="number" min="0" value={boxForm.height_mm} onChange={e=>setBoxForm({...boxForm,height_mm:e.target.value})}/></label><label>Weight (g)<input type="number" min="0" value={boxForm.weight_g} onChange={e=>setBoxForm({...boxForm,weight_g:e.target.value})}/></label></div>
+       <div className="form-actions"><button type="button" className="secondary-action" onClick={()=>setShowBoxForm(false)}>Cancel</button><button className="primary-action" disabled={busy}>{busy?"Saving…":"Save box"}</button></div>
+      </form>
+     </section>}
+     {boxes.map(box=>{
+      const boxUnits=(box.box_items||[]).reduce((n:number,x:any)=>n+Number(x.quantity||0),0);
+      return <article className="box-card-mobile" key={box.id}>
+       <div className="box-card-header"><div className="product-symbol"><AppIcon name="box"/></div><div><strong>{box.box_number}</strong><small>{[box.length_mm,box.width_mm,box.height_mm].every((v:any)=>v!==null)?[box.length_mm,box.width_mm,box.height_mm].join(" × ")+" mm":"Dimensions not set"} · {box.weight_g??"—"} g</small></div><span className="status-pill">{box.status==="sealed"?"Sealed":"Packing"}</span></div>
+       <div className="box-card-units">{boxUnits} units allocated</div>
+       {(box.box_items||[]).map((packed:any)=>{const item=allItems.find(i=>i.id===packed.order_item_id);return item?<div className="box-packed-line" key={packed.id}><span>{item.product_name}</span><strong>× {packed.quantity}</strong></div>:null;})}
+       {box.status==="open"&&<div className="allocation-list"><span className="eyebrow">ALLOCATE SCANNED ITEMS</span>
+        {allItems.map(item=>{
+         const already=boxes.reduce((n,bb)=>n+(bb.box_items||[]).filter((x:any)=>x.order_item_id===item.id).reduce((m:number,x:any)=>m+Number(x.quantity),0),0);
+         const inThis=(box.box_items||[]).filter((x:any)=>x.order_item_id===item.id).reduce((m:number,x:any)=>m+Number(x.quantity),0);
+         const remaining=Math.max(0,Number(item.quantity_scanned)-already);
+         return <div className="allocation-row" key={item.id}><div><strong>{item.product_name}</strong><small>{remaining} unallocated · {inThis} in this box</small></div><div className="allocation-controls"><input aria-label={"Quantity for "+item.product_name} type="number" min="1" max={remaining||1} placeholder="Qty" value={alloc[box.id+item.id]||""} onChange={e=>setAlloc({...alloc,[box.id+item.id]:e.target.value})} disabled={remaining<1}/><button className="mini-primary" onClick={()=>allocate(box.id,item.id)} disabled={remaining<1||!alloc[box.id+item.id]}>Pack</button></div></div>;
+        })}
+       </div>}
+      </article>;
+     })}
+     {!boxes.length&&<div className="empty-card">No boxes yet. Create the first box to begin packing.</div>}
+    </section>
+    <section className="dispatch-action-area"><button className="primary-action dispatch-button" onClick={markReady} disabled={!canDispatch||busy}><AppIcon name="truck"/>{busy?"Checking order…":"Confirm dispatch readiness"}</button><small>{canDispatch?"All scanned quantities are allocated.":"Scan every ordered unit and allocate all units to boxes before dispatch."}</small></section>
+    </>:<div className="empty-card">Select an order from Pick &amp; Pack first.</div>}
+   </>}
+   <div className="sync-note">{busy?"Syncing workspace…":"Warehouse data synced"} · {client.email}</div>
+  </main>
+  <nav className="mobile-bottom-nav" aria-label="Main navigation">
+   {[
+    {id:"Dashboard",label:"Home",icon:"home"},
+    {id:"Orders",label:"Orders",icon:"orders"},
+    {id:"Pick & Pack",label:"Scan",icon:"scan"},
+    {id:"Products",label:"Products",icon:"box"},
+    {id:"More",label:"More",icon:"more"}
+   ].map(item=><button key={item.id} className={(tab===item.id||tab==="Packing & Dispatch"&&item.id==="Pick & Pack")?"nav-item active":"nav-item"} onClick={()=>setTab(item.id)}><AppIcon name={item.icon}/><span>{item.label}</span></button>)}
+  </nav>
+ </div>;
 }
+
+function AppIcon({name}:{name:string}){
+ const common={width:20,height:20,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:1.8,strokeLinecap:"round" as const,strokeLinejoin:"round" as const, "aria-hidden":true as const};
+ switch(name){
+  case "home":return <svg {...common}><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg>;
+  case "orders":return <svg {...common}><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>;
+  case "scan":return <svg {...common}><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M4 12h16M8 9v6M11 9v6M15 9v6"/></svg>;
+  case "box":return <svg {...common}><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="M3 8v9l9 5 9-5V8M12 13v9M7.5 5.5l9 5"/></svg>;
+  case "more":return <svg {...common}><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>;
+  case "plus":return <svg {...common}><path d="M12 5v14M5 12h14"/></svg>;
+  case "back":return <svg {...common}><path d="m15 18-6-6 6-6M9 12h11"/></svg>;
+  case "logout":return <svg {...common}><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>;
+  case "search":return <svg {...common}><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>;
+  case "upload":return <svg {...common}><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/></svg>;
+  case "file":return <svg {...common}><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>;
+  case "camera":return <svg {...common}><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>;
+  case "truck":return <svg {...common}><path d="M3 6h11v11H3zM14 10h4l3 3v4h-7z"/><circle cx="7.5" cy="19" r="1.5"/><circle cx="17.5" cy="19" r="1.5"/></svg>;
+  case "activity":return <svg {...common}><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>;
+  case "check":return <svg {...common}><path d="m5 12 4 4L19 6"/></svg>;
+  case "chevron":return <svg {...common}><path d="m9 18 6-6-6-6"/></svg>;
+  default:return <svg {...common}><circle cx="12" cy="12" r="8"/></svg>;
+ }
+}
+
 function OrdersTable({orders,onPack}:{orders:Order[];onPack:(id:string)=>void}){return <div className="tablewrap"><table><thead><tr><th>Order</th><th>Client</th><th>Items</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>{orders.map(o=><tr key={o.id}><td><strong>{o.order_number}</strong></td><td>{o.clients?.name||"—"}</td><td>{(o.order_items||[]).reduce((n,i)=>n+Number(i.quantity_ordered||0),0)} units</td><td><span className={"pill "+(o.status==="ready_to_dispatch"?"good":o.status==="on_hold"?"bad":"")}>{o.status.replaceAll("_"," ")}</span></td><td>{new Date(o.created_at).toLocaleDateString()}</td><td><button className="btn secondary" onClick={()=>onPack(o.id)}>Pick & Pack</button></td></tr>)}</tbody></table>{!orders.length&&<div className="empty">No orders yet. Create an order or import a client file.</div>}</div>}
