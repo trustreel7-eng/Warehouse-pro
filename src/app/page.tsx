@@ -187,7 +187,7 @@ export default function Home(){
   try{
    const {BrowserMultiFormatReader}=await import("@zxing/browser");
    const reader=new BrowserMultiFormatReader();
-   const controls=await reader.decodeFromVideoDevice(null,videoElement,(result,_decodeError,callbackControls)=>{
+   const controls=await reader.decodeFromVideoDevice(undefined,videoElement,(result,_decodeError,callbackControls)=>{
     if(result&&cameraRunRef.current===run&&!cameraHandledRef.current){
      cameraHandledRef.current=true;callbackControls.stop();cameraControlsRef.current=null;setCameraActive(false);void processScan(result.getText());
     }
