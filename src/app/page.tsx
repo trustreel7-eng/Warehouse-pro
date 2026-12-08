@@ -117,7 +117,7 @@ export default function Home(){
  const [clientForm,setClientForm]=useState({name:"",email:"",phone:"",notes:""}),[productForm,setProductForm]=useState({name:"",sku:"",barcode:"",isbn:"",description:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""});
  const [orderForm,setOrderForm]=useState({order_number:"",client_id:"",notes:"",product_name:"",sku:"",barcode:"",isbn:"",quantity:"1"});
  const [selectedOrder,setSelectedOrder]=useState(""),[scanCode,setScanCode]=useState(""),[scanMsg,setScanMsg]=useState(""),[scanBusy,setScanBusy]=useState(false),[cameraActive,setCameraActive]=useState(false),[cameraError,setCameraError]=useState(""),[boxes,setBoxes]=useState<Row[]>([]),[boxForm,setBoxForm]=useState({box_number:"",length_mm:"",width_mm:"",height_mm:"",weight_g:""}),[alloc,setAlloc]=useState<Record<string,string>>({});
- const scanInputRef=useRef<HTMLInputElement>(null),videoRef=useRef<HTMLVideoElement>(null),cameraControlsRef=useRef<any>(null),scanTimerRef=useRef<number|null>(null),scanLockRef=useRef(false),cameraRunRef=useRef(0),cameraHandledRef=useRef(false);
+ const scanInputRef=useRef<HTMLInputElement>(null),videoRef=useRef<HTMLVideoElement>(null),cameraControlsRef=useRef<any>(null),scanTimerRef=useRef<number|null>(null),scanBurstStartedRef=useRef<number|null>(null),scanQueueRef=useRef<string[]>([]),scanLockRef=useRef(false),cameraRunRef=useRef(0),cameraHandledRef=useRef(false);
  const fileRef=useRef<HTMLInputElement>(null);
  const clearMsg=()=>{setError("");setNotice("");};
  const load=useCallback(async(oid:string)=>{setBusy(true);clearMsg();try{
@@ -151,34 +151,49 @@ export default function Home(){
  async function importFile(e:any){const file=e.target.files?.[0];if(!file||!org)return;clearMsg();setBusy(true);try{if(/\\.pdf$/i.test(file.name)){const lines=await extractPdfOrderLines(file);setPdfReview({file,lines});setNotice("PDF extraction complete. Please review every row before confirming import.");return;}const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});const ws=wb.Sheets[wb.SheetNames[0]];const rows=spreadsheetRowsAfterDetectedHeader(ws);const lines=mapRows(rows);if(!lines.length)throw new Error("No product rows found below the detected header. Check that Product, SKU, Barcode or ISBN cells contain values and Quantity is a positive number.");if(lines.some(x=>!Number.isInteger(x.quantity_ordered)||x.quantity_ordered<1))throw new Error("Every imported product row needs a positive whole-number Quantity. Please correct the spreadsheet and try again.");await saveImportedOrder(file,lines);}catch(e:any){setError(e.message||"Import failed");}finally{setBusy(false);if(fileRef.current)fileRef.current.value="";}}
  async function confirmPdfImport(){if(!pdfReview)return;clearMsg();setBusy(true);try{await saveImportedOrder(pdfReview.file,pdfReview.lines);setPdfReview(null);}catch(e:any){setError(e.message||"PDF import failed");}finally{setBusy(false);}}
  async function refreshBoxes(orderId:string){const {data,error}=await db().from("boxes").select("id,box_number,status,length_mm,width_mm,height_mm,weight_g,box_items(id,order_item_id,quantity)").eq("order_id",orderId).order("created_at");if(error)throw error;setBoxes(data||[]);}
- async function chooseOrder(id:string){stopCameraScan();setSelectedOrder(id);setScanCode("");setScanMsg("");try{await refreshBoxes(id);}catch(e:any){setError(e.message);}}
+ async function chooseOrder(id:string){stopCameraScan();scanQueueRef.current=[];setScanCode("");scanBurstStartedRef.current=null;setSelectedOrder(id);setScanMsg("");try{await refreshBoxes(id);}catch(e:any){setError(e.message);}}
  const processScan=useCallback(async(rawCode:string)=>{
   const code=normalizeScanCode(rawCode);
   if(!code)return;
   if(scanTimerRef.current){window.clearTimeout(scanTimerRef.current);scanTimerRef.current=null;}
+  scanQueueRef.current.push(code);
   if(scanLockRef.current)return;
-  if(!org||!selected){setScanMsg("Please select an order before scanning.");return;}
+  if(!org||!selected){scanQueueRef.current=[];setScanMsg("Please select an order before scanning.");return;}
   scanLockRef.current=true;setScanBusy(true);setScanMsg("");
   try{
-   const catalogProduct=products.find(p=>[p.sku,p.barcode,p.isbn].some(value=>normalizeScanCode(value)===code));
-   const item=allItems.find(i=>[i.sku,i.barcode,i.isbn].some((value:string|null)=>normalizeScanCode(value)===code))
-    ||(catalogProduct?allItems.find(i=>i.product_id===catalogProduct.id||(!i.product_id&&norm(i.product_name)===norm(catalogProduct.name))):undefined);
-   if(!item)throw new Error("Barcode not found in this order or product catalogue. Check that the order line uses the product name, SKU, barcode or ISBN from Products.");
-   const {data,error}=await db().rpc("record_warehouse_scan",{item_uuid:item.id,scanned_code:code,scan_key:crypto.randomUUID()});
-   if(error)throw error;
-   setScanCode("");setScanMsg("Scan accepted · "+item.product_name+" · "+data+"/"+item.quantity_ordered);
-   await load(org);
-  }catch(e:any){setScanMsg(e.message||"Scan failed. Check the barcode and try again.");}
-  finally{scanLockRef.current=false;setScanBusy(false);window.setTimeout(()=>scanInputRef.current?.focus(),0);}
+   while(scanQueueRef.current.length){
+    const nextCode=scanQueueRef.current.shift()!;
+    try{
+     const catalogProduct=products.find(p=>[p.sku,p.barcode,p.isbn].some(value=>normalizeScanCode(value)===nextCode));
+     const item=allItems.find(i=>[i.sku,i.barcode,i.isbn].some((value:string|null)=>normalizeScanCode(value)===nextCode))
+      ||(catalogProduct?allItems.find(i=>i.product_id===catalogProduct.id||(!i.product_id&&norm(i.product_name)===norm(catalogProduct.name))):undefined);
+     if(!item)throw new Error("Barcode "+nextCode+" not found in this order or product catalogue.");
+     const {data,error}=await db().rpc("record_warehouse_scan",{item_uuid:item.id,scanned_code:nextCode,scan_key:crypto.randomUUID()});
+     if(error)throw error;
+     setScanMsg("Scan accepted · "+item.product_name+" · "+data+"/"+item.quantity_ordered);
+     await load(org);
+    }catch(e:any){setScanMsg(e.message||"Scan failed. Check the barcode and try again.");}
+   }
+  }finally{
+   scanLockRef.current=false;setScanBusy(false);window.setTimeout(()=>scanInputRef.current?.focus(),0);
+  }
  },[org,selected,allItems,products,load]);
  function handleScanInput(value:string){
   setScanCode(value);
   if(scanTimerRef.current)window.clearTimeout(scanTimerRef.current);
-  if(normalizeScanCode(value).length>=4){
-   scanTimerRef.current=window.setTimeout(()=>{void processScan(value);},280);
+  const canonical=normalizeScanCode(value);
+  if(canonical.length<=1)scanBurstStartedRef.current=Date.now();
+  const burstStarted=scanBurstStartedRef.current;
+  if(canonical.length>=4&&burstStarted!==null&&Date.now()-burstStarted<=450){
+   scanTimerRef.current=window.setTimeout(()=>{
+    scanTimerRef.current=null;
+    setScanCode(current=>current===value?"":current);
+    scanBurstStartedRef.current=null;
+    void processScan(value);
+   },350);
   }
  }
- async function scan(e:any){e.preventDefault();if(scanTimerRef.current){window.clearTimeout(scanTimerRef.current);scanTimerRef.current=null;}await processScan(scanCode);}
+ async function scan(e:any){e.preventDefault();if(scanTimerRef.current){window.clearTimeout(scanTimerRef.current);scanTimerRef.current=null;}const value=scanCode;setScanCode("");scanBurstStartedRef.current=null;await processScan(value);}
  async function startCameraScan(){
   setCameraError("");
   if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){setCameraError("Camera scanning needs HTTPS and browser camera permission. USB/Bluetooth scanners can still be used.");return;}
