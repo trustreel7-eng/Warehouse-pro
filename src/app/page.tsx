@@ -137,7 +137,7 @@ export default function Home(){
    setOrders((o.data||[]) as any);setClients((c.data||[]) as any);setProducts((p.data||[]) as any);
  }catch(e:any){setError(e.message||"Unable to load workspace data");}finally{setBusy(false);}},[]);
  const init=useCallback(async()=>{const {data:{session}}=await db().auth.getSession();setClient(session?.user||null);if(session?.user){const {data,error}=await db().from("memberships").select("organization_id,organizations(name)").eq("user_id",session.user.id).limit(1).maybeSingle();if(error)throw error;if(data){setOrg(data.organization_id);setOrgName((data as any).organizations?.name||"Warehouse");}}},[]);
- useEffect(()=>{if(typeof window!=="undefined"&&window.location.hash.includes("type=recovery"))setAuthView("recovery");init().catch((e:any)=>setError(e.message));const {data:{subscription}}=db().auth.onAuthStateChange((event,s)=>{setClient(s?.user||null);if(event==="PASSWORD_RECOVERY"){setAuthView("recovery");setAuthMode("login");setError("");setNotice("Choose a new password for your Warehouse Pro account.");}if(event==="SIGNED_OUT"||!s?.user){setOrg(null);setOrders([]);}});return()=>subscription.unsubscribe();},[init]);
+ useEffect(()=>{if(typeof window!=="undefined"&&window.location.hash.includes("type=recovery"))setAuthView("recovery");init().catch((e:any)=>setError(e.message));const {data:{subscription}}=db().auth.onAuthStateChange((event,s)=>{setClient(s?.user||null);if(event==="PASSWORD_RECOVERY"){setAuthView("recovery");setAuthMode("login");setError("");setNotice("Choose a new password for your Pick Pack Pro account.");}if(event==="SIGNED_OUT"||!s?.user){setOrg(null);setOrders([]);}});return()=>subscription.unsubscribe();},[init]);
  useEffect(()=>{if(org)load(org);},[org,load]);
  useEffect(()=>{if(selectedOrder&&tab==="Pick & Pack"&&!scannerPage){const timer=window.setTimeout(()=>scanInputRef.current?.focus(),0);return()=>window.clearTimeout(timer);}},[selectedOrder,tab,scannerPage]);
  useEffect(()=>{if(!scannerPage)return;const timer=window.setTimeout(()=>{void startCameraScan();},120);return()=>{window.clearTimeout(timer);stopCameraScan();};},[scannerPage]);
@@ -340,9 +340,9 @@ export default function Home(){
   </section>
   <footer className="camera-scanner-footer"><button className="camera-close-action" onClick={closeCameraScanner}>Back to picking</button><span>Keep the product label within the frame</span></footer>
  </main>;
- if(authView==="recovery")return <main className="mobile-auth-shell"><header className="auth-brand"><div className="brand-mark">W</div><div><strong>Warehouse Pro</strong><span>Secure account recovery</span></div></header><div className="auth-content">{error&&<div className="app-alert error">{error}</div>}{notice&&<div className="app-alert success">{notice}</div>}<section className="mobile-card auth-card"><div className="eyebrow">ACCOUNT SECURITY</div><h1>Choose a new password</h1><p className="muted">Set a new password to finish recovering your account.</p><form onSubmit={completePasswordRecovery} className="mobile-form"><label>New password<input type="password" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)} autoComplete="new-password" minLength={8} placeholder="At least 8 characters" required/></label><label>Confirm new password<input type="password" value={recoveryConfirmPassword} onChange={e=>setRecoveryConfirmPassword(e.target.value)} autoComplete="new-password" minLength={8} placeholder="Enter the new password again" required/></label><button className="primary-action" disabled={busy}>{busy?"Updating password…":"Update password"}</button></form><p className="auth-recovery-note">For security, use a unique password you do not use on other services.</p></section></div><footer className="auth-footer"><span>Warehouse Pro · Secure account recovery</span></footer></main>;
+ if(authView==="recovery")return <main className="mobile-auth-shell"><header className="auth-brand"><div className="brand-mark">P</div><div><strong>Pick Pack Pro</strong><span>Secure account recovery</span></div></header><div className="auth-content">{error&&<div className="app-alert error">{error}</div>}{notice&&<div className="app-alert success">{notice}</div>}<section className="mobile-card auth-card"><div className="eyebrow">ACCOUNT SECURITY</div><h1>Choose a new password</h1><p className="muted">Set a new password to finish recovering your account.</p><form onSubmit={completePasswordRecovery} className="mobile-form"><label>New password<input type="password" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)} autoComplete="new-password" minLength={8} placeholder="At least 8 characters" required/></label><label>Confirm new password<input type="password" value={recoveryConfirmPassword} onChange={e=>setRecoveryConfirmPassword(e.target.value)} autoComplete="new-password" minLength={8} placeholder="Enter the new password again" required/></label><button className="primary-action" disabled={busy}>{busy?"Updating password…":"Update password"}</button></form><p className="auth-recovery-note">For security, use a unique password you do not use on other services.</p></section></div><footer className="auth-footer"><span>Pick Pack Pro · Secure account recovery</span></footer></main>;
  if(!client)return <main className="mobile-auth-shell">
-  <header className="auth-brand"><div className="brand-mark">W</div><div><strong>Warehouse Pro</strong><span>Mobile fulfilment &amp; barcode WMS</span></div></header>
+  <header className="auth-brand"><div className="brand-mark">P</div><div><strong>Pick Pack Pro</strong><span>Mobile fulfilment &amp; barcode WMS</span></div></header>
   <div className="auth-content">
    <div className="auth-tabs">
     <button className={authView==="form"&&authMode==="login"?"active":""} onClick={()=>{setAuthView("form");setAuthMode("login");clearMsg();}}>Sign in</button>
@@ -366,20 +366,20 @@ export default function Home(){
      {authMode==="login"&&<button type="button" className="inline-link align-end" onClick={()=>{setAuthView("reset");clearMsg();}}>Forgot password?</button>}
      <button className="primary-action" disabled={busy}>{busy?"Please wait…":authMode==="login"?"Sign in":"Create account"}</button>
     </form>
-    <div className="auth-switch"><span>{authMode==="login"?"New to Warehouse Pro?":"Already have an account?"}</span><button className="inline-link" onClick={()=>{setAuthMode(authMode==="login"?"signup":"login");clearMsg();}}>{authMode==="login"?"Create account":"Sign in"}</button></div>
+    <div className="auth-switch"><span>{authMode==="login"?"New to Pick Pack Pro?":"Already have an account?"}</span><button className="inline-link" onClick={()=>{setAuthMode(authMode==="login"?"signup":"login");clearMsg();}}>{authMode==="login"?"Create account":"Sign in"}</button></div>
    </section>}
   </div>
-  <footer className="auth-footer"><span>Warehouse Pro · Mobile WMS</span><span>Secure workspace access</span></footer>
+  <footer className="auth-footer"><span>Pick Pack Pro · Mobile WMS</span><span>Secure workspace access</span></footer>
  </main>;
  if(!org)return <main className="mobile-auth-shell">
-  <header className="auth-brand"><div className="brand-mark">W</div><div><strong>Warehouse Pro</strong><span>Workspace setup</span></div></header>
+  <header className="auth-brand"><div className="brand-mark">P</div><div><strong>Pick Pack Pro</strong><span>Workspace setup</span></div></header>
   <section className="mobile-card auth-card workspace-card">
    <div className="eyebrow">ONE LAST STEP</div><h1>Create your workspace</h1><p className="muted">Name your warehouse facility to sync orders, products and packing activity.</p>
    {error&&<div className="app-alert error">{error}</div>}
    <form onSubmit={createWorkspace} className="mobile-form">
     <label>Workspace name<input value={orgName} onChange={e=>setOrgName(e.target.value)} minLength={2} maxLength={160} placeholder="My Warehouse" required/></label>
     <div className="settings-preview"><span>Default unit system</span><strong>Metric <small>mm / g</small></strong></div>
-    <button className="primary-action" disabled={busy}>{busy?"Creating workspace…":"Launch Warehouse Pro"}</button>
+    <button className="primary-action" disabled={busy}>{busy?"Creating workspace…":"Launch Pick Pack Pro"}</button>
    </form>
    <button className="text-action" onClick={signOut}>Sign out</button>
   </section>
@@ -388,8 +388,8 @@ export default function Home(){
  return <div className="mobile-app-shell">
   <header className="mobile-header">
    <div className="mobile-brand">
-    {tab==="Packing & Dispatch"?<button className="header-icon" aria-label="Back to picking" onClick={()=>setTab("Pick & Pack")}><AppIcon name="back"/></button>:<div className="brand-mark small-mark">W</div>}
-    <div><strong>{pageTitle}</strong><span>{orgName||"Warehouse workspace"}</span></div>
+    {tab==="Packing & Dispatch"?<button className="header-icon" aria-label="Back to picking" onClick={()=>setTab("Pick & Pack")}><AppIcon name="back"/></button>:<div className="brand-mark small-mark">P</div>}
+    <div><strong>{pageTitle}</strong><span>{"Pick Pack Pro · "+(orgName||"Warehouse workspace")}</span></div>
    </div>
    <div className="header-actions">
     {tab==="Orders"&&<button className="header-icon" aria-label="Create order" onClick={()=>setShowOrderForm(v=>!v)}><AppIcon name="plus"/></button>}
